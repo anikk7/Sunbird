@@ -19,8 +19,27 @@ PY = ENV / "bin/python"
 REQ = ROOT / "requirements.txt"
 STAMP = ENV / "installed"
 LOG = Path.home() / ".kestrel" / "launcher.log"
+WATCH_CMD = Path.home() / ".kestrel" / "server-log.command"
 PORT = int(os.environ.get("PORT", "8765"))
 URL = f"http://127.0.0.1:{PORT}"
+
+
+def open_terminal_log():
+    """Open a macOS Terminal window streaming ~/.kestrel/launcher.log live."""
+    if sys.platform != "darwin":
+        return
+    LOG.parent.mkdir(exist_ok=True)
+    if not LOG.exists():
+        LOG.write_text("")
+    WATCH_CMD.write_text(
+        "#!/bin/zsh\n"
+        "clear\n"
+        f"echo 'Kestrel FastAPI server log ({LOG})'\n"
+        "echo '------------------------------------------------------------------'\n"
+        f"tail -n +1 -F '{LOG}'\n"
+    )
+    WATCH_CMD.chmod(0o755)
+    subprocess.Popen(["open", "-a", "Terminal", str(WATCH_CMD)])
 
 
 def prepare(models, status, isnet=True):
@@ -82,6 +101,8 @@ def start():
         except OSError as exc:
             raise RuntimeError(f"Port {PORT} is in use. Close the previous server first.") from exc
     with LOG.open("a") as log:
+        log.write(f"\n=== Starting Kestrel FastAPI server at {URL} ===\n")
+        log.flush()
         proc = subprocess.Popen(
             [
                 str(PY),
@@ -92,9 +113,9 @@ def start():
                 "127.0.0.1",
                 "--port",
                 str(PORT),
-                "--no-access-log",
             ],
             cwd=ROOT,
+            env={**os.environ, "PYTHONUNBUFFERED": "1"},
             stdout=log,
             stderr=log,
         )
@@ -132,15 +153,25 @@ def main():
     isnet = tk.BooleanVar(value=True)
     subject = ttk.Checkbutton(panel, text="Add IS-Net for wildlife masks (178 MB, see terms)", variable=isnet)
     subject.pack(anchor="w")
+    show_log = tk.BooleanVar(value=True)
+    log_chk = ttk.Checkbutton(panel, text="Show live FastAPI server log in Terminal", variable=show_log)
+    log_chk.pack(anchor="w")
     ttk.Label(
         panel,
         text="First start installs Python packages. Optional models come from\nGitHub and Hugging Face. See third-party terms before use.",
     ).pack(anchor="w", pady=8)
+    links = ttk.Frame(panel)
+    links.pack(anchor="w")
     ttk.Button(
-        panel,
+        links,
         text="Third-party terms",
         command=lambda: subprocess.Popen(["open", "-t", str(ROOT / "THIRD_PARTY.md")]),
-    ).pack(anchor="w")
+    ).pack(side="left")
+    ttk.Button(
+        links,
+        text="Open Terminal log",
+        command=open_terminal_log,
+    ).pack(side="left", padx=(8, 0))
     status = tk.StringVar(value="Ready to start on this Mac")
     ttk.Label(panel, textvariable=status, wraplength=410).pack(anchor="w", pady=16)
     row = ttk.Frame(panel)
@@ -167,7 +198,12 @@ def main():
         busy = True
         option.configure(state="disabled")
         subject.configure(state="disabled")
+        log_chk.configure(state="disabled")
         button.configure(state="disabled")
+        if show_log.get():
+            LOG.parent.mkdir(exist_ok=True)
+            LOG.write_text("Preparing Kestrel…\n")
+            open_terminal_log()
         threading.Thread(target=worker, args=(models.get(), isnet.get()), daemon=True).start()
 
     def stop():
@@ -180,6 +216,8 @@ def main():
             ):
                 return
             process.terminate()
+            with LOG.open("a") as log:
+                log.write("\n=== Kestrel server stopped ===\n")
             status.set("Stopping server…")
             button.configure(state="disabled")
         else:
@@ -208,6 +246,7 @@ def main():
             button.configure(state="normal", text="Start Kestrel")
             option.configure(state="normal")
         subject.configure(state="disabled" if busy or process else "normal")
+        log_chk.configure(state="disabled" if busy or process else "normal")
         close.configure(state="disabled" if busy else "normal", text="Stop server" if process else "Quit")
         root.after(200, poll)
 
