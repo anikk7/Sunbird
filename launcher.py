@@ -3,6 +3,7 @@
 import hashlib
 import os
 from pathlib import Path
+import platform
 import queue
 import socket
 import subprocess
@@ -31,16 +32,28 @@ def prepare(models, status, isnet=True):
             f"Kestrel requires Python 3.12–3.14 (found {found}){extra}. "
             "Install Python 3.12–3.14 from python.org."
         )
+    if sys.platform == "darwin" and platform.machine() != "arm64":
+        raise RuntimeError(
+            f"Kestrel requires Apple silicon (arm64), but Python ran as {platform.machine()}. "
+            "Re-launch with: arch -arm64 python3.12 launcher.py"
+        )
     LOG.parent.mkdir(exist_ok=True)
-    fingerprint = hashlib.sha256(REQ.read_bytes() + str(ROOT).encode() + sys.version.encode()).hexdigest()
+    fingerprint = hashlib.sha256(
+        REQ.read_bytes() + str(ROOT).encode() + sys.version.encode() + platform.machine().encode()
+    ).hexdigest()
     with LOG.open("w") as output:
 
         def run(*cmd):
-            subprocess.run(cmd, cwd=ROOT, stdout=output, stderr=subprocess.STDOUT, check=True)
+            res = subprocess.run(cmd, cwd=ROOT, stdout=output, stderr=subprocess.STDOUT)
+            if res.returncode != 0:
+                output.flush()
+                lines = [ln.strip() for ln in LOG.read_text(errors="replace").splitlines() if ln.strip()]
+                err = next((ln for ln in reversed(lines) if ln.startswith("ERROR:")), lines[-1] if lines else f"exit {res.returncode}")
+                raise RuntimeError(err)
 
         if not (PY.exists() and STAMP.exists() and STAMP.read_text() == fingerprint):
             status("Preparing the private Python environment…")
-            run(sys.executable, "-m", "venv", str(ENV))
+            run(sys.executable, "-m", "venv", "--clear", str(ENV))
             status("Installing dependencies from PyPI…")
             run(
                 str(PY),
