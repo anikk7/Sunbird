@@ -36,6 +36,7 @@
     <div class="sec">
       <h3><span class="step-pill">1</span>Source <button class="ghost small r" id="btn-refresh-src" title="Rescan for cards">↻</button></h3>
       <div id="src-cards"></div>
+      <button class="big" id="btn-browse-src" style="margin-bottom:8px">📁 Choose folder in Finder…</button>
       <div class="row"><input type="text" id="src-path" class="grow" placeholder="/Volumes/CARD/DCIM"><button id="btn-scan">Scan</button></div>
       <div id="camera-hint" class="hint"></div>
       <div id="src-recent" class="hint" style="margin-top:6px"></div>
@@ -75,7 +76,9 @@
     </div>
     <div class="sec">
       <h3><span class="step-pill">4</span>Import to library</h3>
-      <div class="field"><span>Library folder</span><input type="text" id="dst-root"></div>
+      <div class="field"><span>Library folder</span>
+        <div class="row"><input type="text" id="dst-root" class="grow"><button id="btn-browse-dst" title="Choose library folder in Finder">📁</button></div>
+      </div>
       <div class="field"><span>Event / location</span><input type="text" id="dst-event" placeholder="e.g. Bandipur — kingfishers"></div>
       <div class="field"><span>Folder template</span><input type="text" id="dst-tpl"></div>
       <div class="hint" id="dst-preview"></div>
@@ -97,7 +100,7 @@
       <input type="range" id="imp-size" min="140" max="420" value="210" style="width:90px" title="Thumbnail size">
     </div>
     <div class="grid" id="imp-grid">
-      <div class="empty"><h2>Insert your SD card</h2>Kestrel detects cards with a DCIM folder automatically, or scan any folder on the left.<br><br>Double-click a photo for a full-screen loupe with focus peaking. <kbd>P</kbd> pick · <kbd>X</kbd> reject · <kbd>F</kbd> focus map</div>
+      <div class="empty"><h2>Insert your SD card or choose a folder</h2>Kestrel detects cards with a DCIM folder automatically, or click <b>Choose folder in Finder…</b> on the left.<br><br>Double-click a photo for a full-screen loupe with focus peaking. <kbd>P</kbd> pick · <kbd>X</kbd> reject · <kbd>F</kbd> focus map</div>
     </div>
   </div>
 </section>

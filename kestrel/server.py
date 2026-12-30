@@ -110,6 +110,45 @@ def sources():
     return {"cards": importer.list_sources(), "recent": load_settings().get("recent_sources", [])}
 
 
+@app.post("/api/pick-folder")
+async def pick_folder(body: dict = Body(default={})):
+    """Open a native macOS Finder folder-picker dialog and return the chosen POSIX path."""
+    import subprocess
+    kind = body.get("kind") or "source"
+    prompt = (
+        "Choose your Kestrel library folder"
+        if kind == "library"
+        else "Choose a folder of photos to import"
+    )
+    initial = (body.get("initial") or "").strip()
+    init_dir = Path(initial).expanduser() if initial else None
+    if not init_dir or not init_dir.is_dir():
+        init_dir = Path.home() / "Pictures"
+        if not init_dir.is_dir():
+            init_dir = Path.home()
+
+    def _ask():
+        script = (
+            "on run argv\n"
+            "  set p to item 1 of argv\n"
+            "  set d to POSIX file (item 2 of argv)\n"
+            "  activate\n"
+            "  POSIX path of (choose folder with prompt p default location d)\n"
+            "end run\n"
+        )
+        r = subprocess.run(
+            ["/usr/bin/osascript", "-e", script, "--", prompt, str(init_dir)],
+            capture_output=True, text=True, timeout=300,
+        )
+        if r.returncode != 0:
+            return None
+        chosen = r.stdout.strip().rstrip("/")
+        return chosen or "/"
+
+    chosen = await run_in_threadpool(_ask)
+    return {"path": chosen, "cancelled": chosen is None}
+
+
 @app.post("/api/scan")
 async def scan(body: dict = Body(...)):
     root = str(Path(body["path"]).expanduser())

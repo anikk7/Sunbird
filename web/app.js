@@ -299,7 +299,7 @@ $$('.tabs button').forEach(b => b.onclick = () => showView(b.dataset.view));
 async function loadSources() {
   const r = await api('/api/sources');
   const box = $('#src-cards'); box.innerHTML = '';
-  if (!r.cards.length) box.append(h('div', { class: 'hint', style: 'margin-bottom:8px' }, 'No memory card detected. Insert the SD card or type a folder path.'));
+  if (!r.cards.length) box.append(h('div', { class: 'hint', style: 'margin-bottom:8px' }, 'No memory card detected. Insert an SD card or choose a folder below.'));
   for (const c of r.cards) {
     box.append(h('div', { class: 'card-src', onclick: () => { $('#src-path').value = c.path; scan(c.path); } },
       h('span', { style: 'font-size:20px' }, '💾'),
@@ -313,6 +313,28 @@ async function loadSources() {
   if (r.cards.length === 1 && !S.imp.root) { $('#src-path').value = r.cards[0].path; scan(r.cards[0].path); }
 }
 $('#btn-refresh-src').onclick = loadSources;
+$('#btn-browse-src').onclick = async () => {
+  const b = $('#btn-browse-src');
+  const prev = b.textContent;
+  b.disabled = true; b.textContent = 'Opening Finder…';
+  try {
+    const r = await api('/api/pick-folder', { kind: 'source', initial: $('#src-path').value.trim() });
+    if (r.path) { $('#src-path').value = r.path; scan(r.path); }
+  } catch (e) { toast('Could not open Finder: ' + e.message); }
+  finally { b.disabled = false; b.textContent = prev; }
+};
+$('#btn-browse-dst').onclick = async () => {
+  const b = $('#btn-browse-dst');
+  b.disabled = true;
+  try {
+    const r = await api('/api/pick-folder', { kind: 'library', initial: $('#dst-root').value.trim() });
+    if (r.path) {
+      $('#dst-root').value = r.path;
+      updateDestPreview();
+    }
+  } catch (e) { toast('Could not open Finder: ' + e.message); }
+  finally { b.disabled = false; }
+};
 $('#btn-scan').onclick = () => scan($('#src-path').value.trim());
 $('#src-path').onkeydown = e => { if (e.key === 'Enter') scan(e.target.value.trim()); };
 
