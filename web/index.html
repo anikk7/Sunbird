@@ -1,0 +1,353 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Kestrel — Photo Studio</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="/static/style.css?v=20261212b">
+</head>
+<body>
+<header>
+  <div class="brand">
+    <svg viewBox="0 0 32 32" fill="none"><path d="M3 18c5-1 8-4 11-9 2 4 5 6 9 6l6-3-4 6c-3 4-8 7-14 7-3 0-6-1-8-3l4-1-4-3z" fill="#f0a440"/><circle cx="21" cy="14" r="1.3" fill="#1a1206"/></svg>
+    Kestrel
+    <span class="sub">Studio</span>
+  </div>
+  <div class="tabs">
+    <button data-view="import" class="on"><span class="step-n">1</span>Import &amp; Cull</button>
+    <button data-view="library"><span class="step-n">2</span>Library</button>
+    <button data-view="develop"><span class="step-n">3</span>Develop</button>
+  </div>
+  <div class="chips">
+    <span class="chip" id="chip-claude" data-open-settings="1" title="Claude Code CLI — click to configure"><span class="dot"></span>Claude</span>
+    <span class="chip" id="chip-codex" data-open-settings="1" title="OpenAI GPT via Codex CLI — click to configure"><span class="dot"></span>Codex</span>
+    <span class="chip" id="chip-gemini" data-open-settings="1" title="Gemini 4 Neon via Antigravity CLI — click to configure"><span class="dot"></span>Gemini</span>
+    <span class="chip" id="chip-gemma" data-open-settings="1" title="Local Ollama — click to configure"><span class="dot"></span>Ollama</span>
+    <span class="chip static" id="chip-seg" title="Two-pass Subject + 3D Depth AI"><span class="dot"></span>Vision AI</span>
+    <button class="ghost" id="btn-setup" title="Camera and local tools">Setup</button>
+    <button class="ghost" id="btn-settings" title="AI Roles &amp; Settings">⚙︎</button>
+  </div>
+</header>
+
+<main>
+<!-- ============================== IMPORT ============================== -->
+<section class="view" id="view-import">
+  <aside>
+    <div class="sec">
+      <h3><span class="step-pill">1</span>Source <button class="ghost small r" id="btn-refresh-src" title="Rescan for cards">↻</button></h3>
+      <div id="src-cards"></div>
+      <div class="row"><input type="text" id="src-path" class="grow" placeholder="/Volumes/CARD/DCIM"><button id="btn-scan">Scan</button></div>
+      <div id="camera-hint" class="hint"></div>
+      <div id="src-recent" class="hint" style="margin-top:6px"></div>
+    </div>
+    <div class="sec hidden" id="sec-date-filter">
+      <h3><span class="step-pill">2</span>Filter by date <button class="ghost small r" id="btn-date-clear" title="Show all dates">All</button></h3>
+      <div class="date-chips" id="date-chips"></div>
+      <div class="row" style="gap:5px">
+        <input type="date" id="date-from" class="grow" title="Start date (inclusive)">
+        <span class="muted small">to</span>
+        <input type="date" id="date-to" class="grow" title="End date (inclusive)">
+      </div>
+      <div class="hint" id="date-msg" style="margin-top:5px"></div>
+    </div>
+    <div class="sec">
+      <h3><span class="step-pill">3</span>AI auto-select</h3>
+      <label class="field"><span>Subject</span><select id="imp-subject"></select></label>
+      <button class="primary big" id="btn-analyze" disabled>✨ Analyze &amp; auto-select</button>
+      <div class="progress hidden" id="an-prog"><div></div></div>
+      <div class="hint" id="an-msg" style="margin-top:4px"></div>
+      <div class="sl" style="grid-template-columns:94px 1fr 34px;margin-top:8px"><label>Keeper score ≥</label><input type="range" id="thr" min="0" max="100" value="55"><span id="thr-v" class="small muted">55</span></div>
+      <div class="sl" style="grid-template-columns:94px 1fr 34px"><label>Max per burst</label><input type="range" id="pb" min="1" max="10" value="2"><span id="pb-v" class="small muted">2</span></div>
+      <label class="chk" style="margin:6px 0 8px"><input type="checkbox" id="ai-judge" checked> AI judge for this subject</label>
+      <label class="chk"><input type="checkbox" id="imp-detect" checked> Locate animals with local Ollama</label>
+      <div class="hint">AI covers each scene before extra poses. Override the budget to cap the number of frames.</div>
+      <div class="field"><span>AI frame limit · 0 for all scenes</span><input id="imp-limit" type="number" min="0" step="1" value="0"></div>
+      <details class="adv-box" style="margin-bottom:4px">
+        <summary>Judge AI <span class="adv-val" id="imp-ai-summary">Auto</span></summary>
+        <div class="adv-body">
+          <div class="role-row">
+            <select id="imp-j-prov"><option value="auto">Auto</option><option value="claude">Claude</option><option value="codex">Codex (GPT)</option><option value="gemini">Gemini Neon</option><option value="gemma">Ollama</option><option value="off">Off</option></select>
+            <select id="imp-j-mod"></select>
+          </div>
+        </div>
+      </details>
+      <div class="hint">Runs strictly on the date-filtered photos.</div>
+    </div>
+    <div class="sec">
+      <h3><span class="step-pill">4</span>Import to library</h3>
+      <div class="field"><span>Library folder</span><input type="text" id="dst-root"></div>
+      <div class="field"><span>Event / location</span><input type="text" id="dst-event" placeholder="e.g. Bandipur — kingfishers"></div>
+      <div class="field"><span>Folder template</span><input type="text" id="dst-tpl"></div>
+      <div class="hint" id="dst-preview"></div>
+      <label class="chk" style="margin:8px 0"><input type="checkbox" id="dst-pairs" checked> Also copy JPEG of RAW+JPEG pairs</label>
+      <button class="primary big" id="btn-import" disabled>Import 0 photos</button>
+      <div class="progress hidden" id="im-prog"><div></div></div>
+      <div class="hint" id="im-msg"></div>
+    </div>
+  </aside>
+  <div class="content">
+    <div class="toolbar">
+      <div class="seg" id="imp-filter"><button data-f="all" class="on">All</button><button data-f="picks">Picks</button><button data-f="rejects">Rejects</button></div>
+      <div class="seg" id="imp-sort"><button data-s="time" class="on">Time</button><button data-s="score">Score</button></div>
+      <span class="muted" id="imp-count"></span>
+        <span class="grid-hint">Click = pick / unpick · 🔍, double-click or Space = full preview</span>
+      <span class="grow"></span>
+      <button class="ghost" id="btn-sel-all">Select all</button>
+      <button class="ghost" id="btn-sel-none">None</button>
+      <input type="range" id="imp-size" min="140" max="420" value="210" style="width:90px" title="Thumbnail size">
+    </div>
+    <div class="grid" id="imp-grid">
+      <div class="empty"><h2>Insert your SD card</h2>Kestrel detects cards with a DCIM folder automatically, or scan any folder on the left.<br><br>Double-click a photo for a full-screen loupe with focus peaking. <kbd>P</kbd> pick · <kbd>X</kbd> reject · <kbd>F</kbd> focus map</div>
+    </div>
+  </div>
+</section>
+
+<!-- ============================== LIBRARY ============================== -->
+<section class="view hidden" id="view-library">
+  <aside>
+    <div class="sec">
+      <h3>Folders <button class="ghost small r" id="btn-lib-refresh">↻</button></h3>
+      <div class="hint" id="lib-root"></div>
+      <div id="lib-folders" style="margin-top:8px"></div>
+      <div class="row" style="margin-top:8px"><input type="text" id="lib-open" class="grow" placeholder="Open any folder…"><button id="btn-lib-open">Open</button></div>
+    </div>
+    <div class="sec">
+      <h3>Batch AI edit</h3>
+      <label class="field"><span>Subject</span><select id="b-subject"></select></label>
+      <div class="field"><span>Look</span><select id="b-look"></select></div>
+      <div class="field"><span>Colour tone</span><div class="seg full" id="b-warm"><button data-w="warm">☀︎ Warm</button><button data-w="neutral" class="on">Neutral</button><button data-w="cool">❄︎ Cool</button></div></div>
+      <details class="adv-box">
+        <summary>AI Engines <span class="adv-val" id="b-ai-summary">Auto · Same</span></summary>
+        <div class="adv-body">
+          <div class="field"><span>Architect</span>
+            <div class="role-row">
+              <select id="b-engine"><option value="auto">Auto</option><option value="claude">Claude</option><option value="codex">Codex (GPT)</option><option value="gemini">Gemini Neon</option><option value="gemma">Ollama</option><option value="off">Algorithmic</option></select>
+              <select id="b-model"></select>
+            </div>
+          </div>
+          <div class="field"><span>Reviewer</span>
+            <div class="role-row">
+              <select id="b-rev-engine"><option value="same">Same</option><option value="claude">Claude</option><option value="codex">Codex (GPT)</option><option value="gemini">Gemini Neon</option><option value="gemma">Ollama</option><option value="off">Off</option></select>
+              <select id="b-rev-model"></select>
+            </div>
+          </div>
+        </div>
+      </details>
+      <div class="hint warn hidden" id="b-claude-warn"></div>
+      <label class="chk" style="margin-bottom:5px"><input type="checkbox" id="b-crop" checked> Auto-crop (composition)</label>
+      <label class="chk" style="margin-bottom:5px"><input type="checkbox" id="b-export" checked> Auto-export each photo → /Edited</label>
+      <details class="adv-box">
+        <summary>Subject &amp; style</summary>
+        <div class="adv-body">
+          <label class="chk"><input type="checkbox" id="b-detect" checked> Local animal detection</label>
+          <label class="chk"><input type="checkbox" id="b-taste" checked> Use my rated edits</label>
+          <label class="chk"><input type="checkbox" id="b-compare"> Compare three edits and original</label>
+          <div class="hint">Comparison uses extra model calls. Choose a Reviewer to judge framing and alternatives.</div>
+        </div>
+      </details>
+      <label class="chk" style="margin-bottom:10px" title="Skip matching exports and protect manual, reset or unversioned edits"><input type="checkbox" id="b-resume" checked> Resume · protect manual edits</label>
+      <div class="row" style="gap:6px">
+        <button class="primary big grow" id="btn-batch-edit" disabled>✨ Auto-edit selected</button>
+        <button class="danger hidden" id="btn-batch-cancel" title="Stop batch after current photo (can resume later)">Stop</button>
+      </div>
+      <div class="progress hidden" id="be-prog"><div></div></div>
+      <div class="hint" id="be-msg" style="margin-top:5px"></div>
+    </div>
+    <div class="sec">
+      <h3>Export</h3>
+      <div class="field"><span>Size</span><select id="x-size"><option value="0">Full resolution</option><option value="4096">4096 px</option><option value="2048">2048 px (web)</option><option value="1080">1080 px (Instagram)</option></select></div>
+      <div class="sl" style="grid-template-columns:60px 1fr 30px"><label>Quality</label><input type="range" id="x-q" min="60" max="100" value="92"><span id="x-q-v">92</span></div>
+      <button class="big" id="btn-export" disabled>Export selected → /Edited</button>
+      <div class="progress hidden" id="x-prog"><div></div></div>
+      <div class="hint" id="x-msg"></div>
+    </div>
+  </aside>
+  <div class="content">
+    <div class="toolbar">
+      <span id="lib-title" style="font-weight:600"></span>
+      <div class="seg" id="lib-filter"><button data-f="all" class="on">All</button><button data-f="pending">Pending</button><button data-f="exported">Exported</button></div>
+      <span class="muted small" id="lib-count"></span>
+      <span class="grow"></span>
+      <button class="ghost small" id="btn-lib-all">Select all</button><button class="ghost small" id="btn-lib-none">None</button>
+      <button class="primary small" id="btn-lib-develop">Open in Develop →</button>
+    </div>
+    <div class="grid" id="lib-grid"><div class="empty"><h2>Your library</h2>Imported photos appear here, organised by date and event.</div></div>
+  </div>
+</section>
+
+<!-- ============================== DEVELOP ============================== -->
+<section class="view hidden" id="view-develop">
+  <aside>
+    <div class="ai-card">
+      <h4>✨ AI Auto Edit</h4>
+      <label class="field"><span>Subject</span><select id="ae-subject"></select></label>
+      <div class="looks" id="looks"></div>
+      <div class="seg full" id="warmth" style="margin-bottom:9px"><button data-w="warm">☀︎ Warm</button><button data-w="neutral" class="on">Neutral</button><button data-w="cool">❄︎ Cool</button></div>
+      <details class="adv-box">
+        <summary>AI Engines <span class="adv-val" id="ae-ai-summary">Auto · Same</span></summary>
+        <div class="adv-body">
+          <div class="field"><span>Architect</span>
+            <div class="role-row">
+              <select id="ae-engine" title="Architect provider"><option value="auto">Auto</option><option value="claude">Claude</option><option value="codex">Codex (GPT)</option><option value="gemini">Gemini Neon</option><option value="gemma">Ollama</option><option value="off">Algorithmic</option></select>
+              <select id="ae-model" title="Architect exact model"></select>
+            </div>
+          </div>
+          <div class="field"><span>Reviewer</span>
+            <div class="role-row">
+              <select id="ae-rev-engine" title="Reviewer provider"><option value="same">Same</option><option value="claude">Claude</option><option value="codex">Codex (GPT)</option><option value="gemini">Gemini Neon</option><option value="gemma">Ollama</option><option value="off">Off</option></select>
+              <select id="ae-rev-model" title="Reviewer exact model"></select>
+            </div>
+          </div>
+        </div>
+      </details>
+      <div class="row" style="margin-bottom:9px;gap:12px">
+        <label class="chk grow"><input type="checkbox" id="ae-crop" checked> Auto-crop</label>
+        <label class="chk"><input type="checkbox" id="ae-export" checked> Auto-export</label>
+      </div>
+      <details class="adv-box">
+        <summary>Subject &amp; style</summary>
+        <div class="adv-body">
+          <label class="chk"><input type="checkbox" id="ae-detect" checked> Local animal detection</label>
+          <label class="chk"><input type="checkbox" id="ae-taste" checked> Use my rated edits</label>
+          <label class="chk"><input type="checkbox" id="ae-compare"> Compare three edits and original</label>
+          <div class="hint">Comparison uses extra model calls. Choose a Reviewer to judge framing and alternatives.</div>
+        </div>
+      </details>
+      <button class="primary big" id="btn-auto">✨ Auto edit</button>
+      <div class="sl" style="grid-template-columns:60px 1fr 38px;margin-top:9px"><label>Strength</label><input type="range" id="ae-str" min="0" max="150" value="100" disabled><span id="ae-str-v" class="small muted">100%</span></div>
+      <button style="width:100%;margin-top:6px" id="btn-refine" disabled>🔁 Refine with AI critique</button>
+      <div id="compare-options" class="row" style="flex-wrap:wrap"></div>
+      <button class="ghost small hidden" id="restore-ai">Restore generated recipe</button>
+      <details class="adv-box">
+        <summary>Rate this edit <span class="adv-val" id="taste-state"></span></summary>
+        <div class="adv-body">
+          <div id="taste-actions" class="row" style="flex-wrap:wrap">
+            <button data-action="keep">Keep</button><button data-action="tweak">My revision</button>
+            <button data-action="prefer">Prefer</button><button data-action="reject">Reject</button>
+            <button data-action="publish">Published</button><button data-action="forget">Forget</button>
+          </div>
+          <div class="hint">Records this version locally to guide similar photos. Published only records a rating.</div>
+        </div>
+      </details>
+      <div class="notes" id="ae-notes"></div>
+    </div>
+    <div class="sec">
+      <h3>Masks</h3>
+      <div class="mask-add">
+        <button data-add="subject">🦅 Subject</button><button data-add="support">🪵 Perch/Support</button><button data-add="depth_bg">🏔 3D Depth BG</button><button data-add="depth_fg">🌿 3D Depth FG</button>
+        <button data-add="background">🌫 2D BG</button><button data-add="radial">◯ Radial</button>
+        <button data-add="linear">▤ Linear</button><button data-add="brush">🖌 Brush</button><button data-add="luminance">◐ Luminance</button>
+      </div>
+      <div id="mask-list"></div>
+      <div class="hint">Select a mask to edit its sliders. <kbd>O</kbd> toggles the red overlay. Drag handles on the photo.</div>
+    </div>
+  </aside>
+  <div class="stage-wrap">
+    <div class="stage" id="stage">
+      <div class="layer" id="ly-after"><img id="img-after" alt=""></div>
+      <div class="layer hidden" id="ly-before"><img id="img-before" alt=""></div>
+      <div class="layer hidden" id="ly-mask"><img id="img-mask" alt=""></div>
+      <svg id="ovl"></svg>
+      <div class="split-line hidden" id="split"></div>
+      <span class="tag hidden" id="tag-before" style="left:22px">B E F O R E</span>
+      <span class="tag hidden" id="tag-after" style="right:22px">A F T E R</span>
+      <div class="spinner hidden" id="spin"></div>
+      <div class="empty" id="dev-empty" style="position:absolute;inset:0;display:grid;place-items:center"><div><h2>Nothing open</h2>Pick a photo in the Library (double-click) or after import.</div></div>
+    </div>
+    <div class="stage-bar">
+      <div class="seg" id="cmp"><button data-c="off" class="on">Edit</button><button data-c="split">Before | After</button><button data-c="before">Before</button></div>
+      <button class="ghost" id="btn-crop">⌗ Crop</button>
+      <span class="muted small" id="render-ms"></span>
+      <span class="grow"></span>
+      <button class="ghost" id="btn-undo" title="Undo (⌘Z)">↶</button><button class="ghost" id="btn-redo" title="Redo (⇧⌘Z)">↷</button>
+      <button class="ghost" id="btn-reset">Reset</button>
+      <button id="btn-export-one">Export</button>
+    </div>
+    <div class="filmstrip" id="film"></div>
+  </div>
+  <aside class="right" id="right">
+    <canvas id="hist" width="600" height="180"></canvas>
+    <div class="exif" id="exif"></div>
+    <div id="panels"></div>
+  </aside>
+</section>
+</main>
+
+<div class="modal hidden" id="loupe">
+  <div class="top">
+    <b id="lp-name"></b><span class="muted" id="lp-exif"></span><span class="grow"></span>
+    <label class="chk"><input type="checkbox" id="lp-focus"> Focus map <kbd>F</kbd></label>
+    <button id="lp-pick">Pick <kbd>P</kbd></button><button id="lp-rej">Reject <kbd>X</kbd></button>
+    <button class="ghost" id="lp-close">✕</button>
+  </div>
+  <div class="body" id="lp-body"><img id="lp-img"><img id="lp-focusimg" class="hidden" style="mix-blend-mode:screen"><div class="loupe-info" id="lp-info"></div></div>
+</div>
+
+<div class="pop-backdrop hidden" id="settings-bg"></div>
+<div class="pop hidden" id="settings">
+  <div class="pop-head">
+    <h3>AI Roles &amp; Provider Models</h3>
+    <button class="ghost small" id="s-close" title="Close">✕</button>
+  </div>
+  <p class="hint">Cloud roles send image previews and editing instructions to the selected service. Auto can use several providers. Test sends a synthetic image and may use paid quota.</p>
+  <div class="subhead" style="margin-top:0">Role assignment (provider &amp; exact model)</div>
+  <div class="field"><span>Edit Architect</span>
+    <div class="role-row">
+      <select id="s-arch-prov"><option value="auto">Auto</option><option value="claude">Claude</option><option value="codex">Codex (GPT)</option><option value="gemini">Gemini Neon</option><option value="gemma">Ollama</option><option value="off">Algorithmic</option></select>
+      <input type="text" id="s-arch-mod" list="dl-arch" placeholder="(provider default)">
+    </div>
+  </div>
+  <div class="field"><span>Edit Reviewer (independent critique)</span>
+    <div class="role-row">
+      <select id="s-rev-prov"><option value="same">Same as Architect</option><option value="claude">Claude</option><option value="codex">Codex (GPT)</option><option value="gemini">Gemini Neon</option><option value="gemma">Ollama</option><option value="off">Off</option></select>
+      <input type="text" id="s-rev-mod" list="dl-rev" placeholder="(provider default)">
+    </div>
+  </div>
+  <div class="field"><span>Import Cull Judge</span>
+    <div class="role-row">
+      <select id="s-judge-prov"><option value="auto">Auto</option><option value="claude">Claude</option><option value="codex">Codex (GPT)</option><option value="gemini">Gemini Neon</option><option value="gemma">Ollama</option><option value="off">Off</option></select>
+      <input type="text" id="s-judge-mod" list="dl-judge" placeholder="(provider default)">
+    </div>
+  </div>
+  <datalist id="dl-arch"></datalist><datalist id="dl-rev"></datalist><datalist id="dl-judge"></datalist>
+
+  <div class="subhead">Provider default models &amp; connection tests</div>
+  <div class="field"><span>Claude Code CLI</span>
+    <div class="row"><input type="text" id="s-claude-model" list="dl-claude" class="grow"><button class="small" data-test="claude">Test</button></div>
+  </div>
+  <div class="field"><span>OpenAI Codex CLI (GPT)</span>
+    <div class="row"><input type="text" id="s-codex-model" list="dl-codex" class="grow"><button class="small" data-test="codex">Test</button></div>
+  </div>
+  <div class="field"><span>Gemini 4 Neon (Antigravity <code>agy</code> / API)</span>
+    <div class="row"><input type="text" id="s-gemini-model" list="dl-gemini" class="grow"><button class="small" data-test="gemini">Test</button></div>
+  </div>
+  <div class="field"><span>Local Ollama</span>
+    <div class="row"><select id="s-gemma-model" class="grow"></select><button class="small" data-test="gemma">Test</button></div>
+  </div>
+  <datalist id="dl-claude"></datalist><datalist id="dl-codex"></datalist><datalist id="dl-gemini"></datalist>
+  <div class="hint" id="s-test-msg" style="margin-top:6px"></div>
+  <div class="row" style="margin-top:12px;justify-content:flex-end"><button class="primary" id="s-save">Save</button></div>
+</div>
+
+<dialog id="setup" aria-labelledby="setup-title">
+  <div class="setup-cap">KESTREL  /  STUDIO SETUP</div>
+  <h2 id="setup-title">What do you shoot?</h2>
+  <p>Choose your defaults. You can change them here at any time.</p>
+  <div class="setup-fields">
+    <label>Camera<select id="setup-camera">
+      <option value="all">Mixed or other · all supported</option>
+      <option value="nikon">Nikon · NEF, NRW</option><option value="canon">Canon · CR2, CR3</option>
+      <option value="sony">Sony · ARW</option></select></label>
+    <label>Subjects<select id="setup-mode"></select></label>
+  </div>
+  <p>New scans also include DNG, JPEG, PNG and TIFF. Existing library photos stay visible.</p>
+  <div class="row"><h3 class="grow">Optional AI tools</h3><button id="check-tools" class="ghost small">Check again</button></div>
+  <div id="setup-tools" aria-live="polite"></div>
+  <p id="setup-models"></p>
+  <p id="setup-privacy"></p>
+  <div class="row"><span class="grow hint" id="setup-error" role="alert"></span>
+    <button id="setup-save" class="primary">Continue to Kestrel</button></div>
+</dialog>
+<script src="/static/app.js?v=20261212b"></script>
+</body>
+</html>
