@@ -89,6 +89,10 @@ function bindRolePair(provId, modId, isReviewer = false) {
   pe.dataset.bound = '1';
   pe.onchange = () => {
     fillModelSelect(me, pe.value, '', isReviewer);
+    if (provId === 'imp-j-prov') {
+      const jc = $('#ai-judge');
+      if (jc) jc.checked = (pe.value !== 'off');
+    }
     updateBatchWarn();
     updateRoleSummaries();
   };
@@ -125,12 +129,28 @@ function syncRoleSelectorsFromSettings() {
     fillModelSelect(me, pe ? pe.value : pv, pe?.dataset.userSet ? me?.value : mv, isRev);
     bindRolePair(pId, mId, isRev);
   }
+  const jc = $('#ai-judge');
+  if (jc && !jc.dataset.userSet) jc.checked = (($('#imp-j-prov')?.value || jP) !== 'off');
+  const dc = $('#imp-detect');
+  if (dc && !dc.dataset.userSet) dc.checked = Boolean(S.status?.ai?.gemma?.ok);
   updateBatchWarn();
   updateRoleSummaries();
 }
 for (const id of ['imp-j-prov', 'b-engine', 'b-rev-engine', 'ae-engine', 'ae-rev-engine']) {
   $('#' + id)?.addEventListener('change', e => { e.target.dataset.userSet = '1'; });
 }
+$('#ai-judge')?.addEventListener('change', e => {
+  e.target.dataset.userSet = '1';
+  const jp = $('#imp-j-prov');
+  if (e.target.checked && jp && jp.value === 'off') {
+    jp.value = 'auto';
+    jp.dataset.userSet = '1';
+    fillModelSelect($('#imp-j-mod'), 'auto', '', false);
+    updateRoleSummaries();
+    toast('Judge AI set to Auto — pick a specific provider below or in ⚙ Settings', 4000);
+  }
+});
+$('#imp-detect')?.addEventListener('change', e => { e.target.dataset.userSet = '1'; });
 
 function setChip(id, info, label) {
   const el = $('#' + id); if (!el || !info) return;
@@ -217,7 +237,7 @@ function toggleSettings(forceOpen) {
   $('#s-judge-prov').value = s.judge_provider || s.ai_engine || 'auto';
   $('#s-judge-mod').value = s.judge_model || '';
   $('#s-claude-model').value = s.claude_model || 'sonnet';
-  $('#s-codex-model').value = s.codex_model || 'gpt-6.2-sol';
+  $('#s-codex-model').value = s.codex_model || '';
   $('#s-gemini-model').value = s.gemini_model || 'gemini-4-neon-high';
   const gs = $('#s-gemma-model'); gs.innerHTML = '';
   for (const m of (S.status?.ai?.models?.gemma || [s.gemma_model])) gs.append(h('option', { value: m }, m));
@@ -240,13 +260,13 @@ $('#s-save').onclick = async () => {
     judge_provider: jP,
     judge_model: cleanRoleMod(jP, $('#s-judge-mod').value),
     claude_model: $('#s-claude-model').value.trim() || 'sonnet',
-    codex_model: $('#s-codex-model').value.trim() || 'gpt-6.2-sol',
+    codex_model: $('#s-codex-model').value.trim(),
     gemini_model: $('#s-gemini-model').value.trim() || 'gemini-4-neon-high',
     gemma_model: $('#s-gemma-model').value,
   };
   S.settings = await api('/api/settings', patch);
   // Reset quick-picker overrides so saved defaults take effect immediately
-  for (const id of ['imp-j-prov', 'b-engine', 'b-rev-engine', 'ae-engine', 'ae-rev-engine']) delete $('#' + id)?.dataset.userSet;
+  for (const id of ['imp-j-prov', 'b-engine', 'b-rev-engine', 'ae-engine', 'ae-rev-engine', 'ai-judge']) delete $('#' + id)?.dataset.userSet;
   toggleSettings(false); loadStatus(); toast('AI roles & models saved');
 };
 $$('#settings button[data-test]').forEach(btn => {
@@ -968,7 +988,7 @@ function buildFilm() {
 }
 
 /* ============================================================ DEVELOP: render */
-const R = { inflight: false, pending: null, url: null };
+const R = { inflight: false, pending: null, url: null, beforeUrl: null };
 function viewCrop() { return S.dev.tool !== 'crop' && !selMask(); }
 function fullSize() { const st = $('#stage').getBoundingClientRect(); return Math.round(clamp(Math.max(st.width, st.height * 1.5) * (window.devicePixelRatio || 1), 1000, 2600)); }
 function scheduleRender(fast) {
@@ -1006,7 +1026,12 @@ async function loadBefore() {
   S.dev.beforeKey = key;
   const params = deep(S.dev.defaults); params.crop = S.dev.P.crop;
   const blob = await api('/api/render', { path: S.dev.path, params, size: fullSize(), crop });
-  $('#img-before').src = URL.createObjectURL(blob);
+  if (S.dev.beforeKey !== key) return;
+  const url = URL.createObjectURL(blob);
+  const img = $('#img-before');
+  await new Promise(r => { img.onload = r; img.onerror = r; img.src = url; });
+  if (R.beforeUrl) URL.revokeObjectURL(R.beforeUrl);
+  R.beforeUrl = url;
   layoutCompare();
 }
 function drawHist(img) {
@@ -1051,7 +1076,7 @@ function layoutCompare() {
     const r = imgRect(); const x = r.x + r.w * S.dev.split;
     sp.style.left = (x - 1) + 'px';
     const st = $('#stage').getBoundingClientRect();
-    lb.style.clipPath = `inset(0 ${st.width - x - 14}px 0 0)`;
+    lb.style.clipPath = `inset(0 ${Math.max(0, st.width - x - 18)}px 0 0)`;
   }
 }
 $('#split').onpointerdown = e => {

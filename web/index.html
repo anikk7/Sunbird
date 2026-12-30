@@ -58,8 +58,8 @@
       <div class="hint" id="an-msg" style="margin-top:4px"></div>
       <div class="sl" style="grid-template-columns:94px 1fr 34px;margin-top:8px"><label>Keeper score ≥</label><input type="range" id="thr" min="0" max="100" value="55"><span id="thr-v" class="small muted">55</span></div>
       <div class="sl" style="grid-template-columns:94px 1fr 34px"><label>Max per burst</label><input type="range" id="pb" min="1" max="10" value="2"><span id="pb-v" class="small muted">2</span></div>
-      <label class="chk" style="margin:6px 0 8px"><input type="checkbox" id="ai-judge" checked> AI judge for this subject</label>
-      <label class="chk"><input type="checkbox" id="imp-detect" checked> Locate animals with local Ollama</label>
+      <label class="chk" style="margin:6px 0 8px"><input type="checkbox" id="ai-judge"> AI judge for this subject</label>
+      <label class="chk"><input type="checkbox" id="imp-detect"> Locate animals with local Ollama</label>
       <div class="hint">AI covers each scene before extra poses. Override the budget to cap the number of frames.</div>
       <div class="field"><span>AI frame limit · 0 for all scenes</span><input id="imp-limit" type="number" min="0" step="1" value="0"></div>
       <details class="adv-box" style="margin-bottom:4px">
@@ -316,7 +316,7 @@
     <div class="row"><input type="text" id="s-claude-model" list="dl-claude" class="grow"><button class="small" data-test="claude">Test</button></div>
   </div>
   <div class="field"><span>OpenAI Codex CLI (GPT)</span>
-    <div class="row"><input type="text" id="s-codex-model" list="dl-codex" class="grow"><button class="small" data-test="codex">Test</button></div>
+    <div class="row"><input type="text" id="s-codex-model" list="dl-codex" class="grow" placeholder="(CLI default)"><button class="small" data-test="codex">Test</button></div>
   </div>
   <div class="field"><span>Gemini 4 Neon (Antigravity <code>agy</code> / API)</span>
     <div class="row"><input type="text" id="s-gemini-model" list="dl-gemini" class="grow"><button class="small" data-test="gemini">Test</button></div>
@@ -348,6 +348,6 @@
   <div class="row"><span class="grow hint" id="setup-error" role="alert"></span>
     <button id="setup-save" class="primary">Continue to Kestrel</button></div>
 </dialog>
-<script src="/static/app.js?v=20261212b"></script>
+<script src="/static/app.js?v=20261230a"></script>
 </body>
 </html>
