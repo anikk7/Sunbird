@@ -864,9 +864,12 @@ def _algorithmic_plan(a: dict, d: dict, ai_used: bool = False) -> dict:
     # Directional light ONLY when real directional/top/rim light is detected on the animal
     if lf in ("left", "right", "top", "back"):
         warm_l = 8 if at["color_temp"] == "warm" else (4 if at["color_temp"] != "cool" else 0)
+        # Skip atmospheric glow & negative dehaze when a dark subject sits against a bright background/sky (avoids haze washout)
+        bright_bg_dark_subj = (a.get("bg_med_d", 0.0) > 0.45 and dark_animal) or at["tonality"] == "silhouette"
+        glow_amt = 0 if bright_bg_dark_subj else (10 if at["color_temp"] != "cool" else 6)
         masks.append(_mk("Natural directional light", "radial", cx=float(np.clip(lx, 0.05, 0.95)),
                          cy=float(np.clip(ly, 0.06, 0.58)), rx=0.62, ry=0.72, feather=100,
-                         exposure=0.20, temp=warm_l, glow=10 if at["color_temp"] != "cool" else 6, dehaze=-6))
+                         exposure=0.20, temp=warm_l, glow=glow_amt, dehaze=0 if bright_bg_dark_subj else -6))
         if lf in ("left", "right"):
             masks.append(_mk("Opposite shadow falloff", "linear", x1=0.0 if light_right else 1.0, y1=0.5,
                              x2=0.42 if light_right else 0.58, y2=0.5,
@@ -1768,7 +1771,9 @@ def _single(path: str, look: str = "auto", warmth: str = "neutral", engine: str 
         return auto_crop(a, fac, ey or hd, aspect), fac, ey, hd
 
     # Compute & attach the proposed final crop BEFORE review so the reviewer sees the ACTUAL exported composition!
-    init_crop, facing, eye, head = _compute_crop(d, plan, ai_used)
+    init_crop, init_facing, init_eye, init_head = _compute_crop(d, plan, ai_used)
+    init_limbs_cut = bool(d.get("limbs_cut"))
+    facing, eye, head = init_facing, init_eye, init_head
     P["crop"] = init_crop
 
     if d.get("limbs_cut"):
@@ -1835,10 +1840,19 @@ def _single(path: str, look: str = "auto", warmth: str = "neutral", engine: str 
     P["_look_name"] = look_label
     P["_look"] = effective_look
     final_crop, facing, eye, head = _compute_crop(d, plan, ai_used)
+    comp_changed = (
+        facing != init_facing
+        or head != init_head
+        or eye != init_eye
+        or bool(d.get("limbs_cut")) != init_limbs_cut
+    )
     if d.get("limbs_cut"):
         P["_keep_frame"] = True
-    elif review_info or (review and rev_prov not in ("off",None,"none")):
-        final_crop = init_crop
+        final_crop = None
+    else:
+        P.pop("_keep_frame", None)
+        if init_crop is not None and not comp_changed:
+            final_crop = init_crop
     P["crop"] = final_crop
     if not has_subject:
         notes.append("No clear subject found: global edit and light shaping only")

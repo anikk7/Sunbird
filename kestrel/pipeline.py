@@ -440,8 +440,10 @@ def _glow(y, amt):
     bl_tight = tone.blur_fast(hi, 0.012 * long)
     bl_wide = tone.blur_fast(hi, 0.040 * long)
     bl = 0.45 * bl_tight + 0.55 * bl_wide
+    # Protect dark subjects/silhouettes so bright background bloom never bleeds milky grey fog over dark plumage
+    dark_protect = tone.smoothstep(0.08, 0.34, Y)[..., None]
     k = np.clip(_px(amt) / 100.0, 0, 1.5) * 0.72
-    return 1 - (1 - y) * (1 - np.clip(bl * k, 0, 1))
+    return 1 - (1 - y) * (1 - np.clip(bl * k * dark_protect, 0, 1))
 
 
 def _crop(y, crop):

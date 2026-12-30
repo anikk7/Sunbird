@@ -47,7 +47,7 @@ DEFAULT_SETTINGS = {
     "judge_model": "",
     # Default exact model per provider
     "claude_model": "sonnet",
-    "codex_model": "gpt-6.2-sol",
+    "codex_model": "",
     "gemini_model": "gemini-4-neon-high",
     "gemma_model": "gemma4:latest",
     "ollama_url": "http://localhost:11434",

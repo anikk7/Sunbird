@@ -135,7 +135,6 @@ def provider_installed(provider: str) -> bool:
 # ------------------------------------------------------------------ model catalogs & strict pairing
 
 def _codex_models() -> list[str]:
-    defaults = ["gpt-6.2-sol", "gpt-6.2-astra", "gpt-6.1-terra", "gpt-6.1-sol", "gpt-6-astra", "gpt-6-sol", "gpt-5.6-sol"]
     cache = Path.home() / ".codex" / "models_cache.json"
     if cache.exists():
         try:
@@ -147,7 +146,7 @@ def _codex_models() -> list[str]:
                 return slugs
         except Exception:
             pass
-    return defaults
+    return []
 
 
 def _ollama_models() -> tuple[bool, list[str], str | None]:
@@ -185,9 +184,13 @@ def provider_models() -> dict[str, list[str]]:
 
 def default_model(provider: str) -> str:
     s = load_settings()
+    if provider == "codex":
+        if s.get("codex_model"):
+            return s["codex_model"]
+        ms = _codex_models()
+        return ms[0] if ms else ""
     return {
         "claude": s.get("claude_model") or "sonnet",
-        "codex": s.get("codex_model") or "gpt-6.2-sol",
         "gemini": s.get("gemini_model") or "gemini-4-neon-high",
         "gemma": s.get("gemma_model") or "gemma4:latest",
     }.get(provider, "")
@@ -922,8 +925,10 @@ def ask_codex(prompt: str, images: list[np.ndarray], timeout=240, schema: dict |
         cmd = [
             exe, "exec", "--ephemeral", "--skip-git-repo-check",
             "--sandbox", "read-only", "-C", str(CACHE_DIR / "ai"),
-            "-m", mod, "-o", str(out_path),
         ]
+        if mod:
+            cmd += ["-m", mod]
+        cmd += ["-o", str(out_path)]
         for f in files:
             cmd += ["-i", f]
         if schema:
@@ -1014,11 +1019,13 @@ def ask_gemini(prompt: str, images: list[np.ndarray], timeout=240, schema: dict 
         full = (prompt + "\n\nInspect these image files in order using your file-reading tool: "
                 + ", ".join(files) + "\nReturn ONLY the JSON object, no prose.")
         cmd = [
-            exe, "-p", full, "--output-format", "json", "--model", mod,
+            exe, "-p", full, "--output-format", "json",
             "--mode", "plan",
             "--add-dir", str(CACHE_DIR / "ai"),
             "--sandbox", "--disable-slash-commands",
         ]
+        if mod:
+            cmd += ["--model", mod]
         if schema:
             cmd += ["--json-schema", str(_write_schema_file(schema, strict=False))]
         r = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, cwd=str(CACHE_DIR / "ai"))
