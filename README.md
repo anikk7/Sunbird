@@ -2,19 +2,21 @@
 
 A local photo editor for Mac. Pick the best frames from a burst, develop RAWs with editable masks, and export full-resolution JPEGs. Works without an AI account.
 
-| Before | Kestrel Auto |
+| Before (RAW) | After (Kestrel) |
 | --- | --- |
-| ![Chelsea before](docs/chelsea-before.jpg) | ![Chelsea with local subject adjustments](docs/chelsea-after.jpg) |
-| ![Yellowstone Lake before](docs/lake-before.jpg) | ![Yellowstone Lake with protected highlights](docs/lake-after.jpg) |
+| ![Spot-billed Pelican RAW before](docs/pelican-before.jpg) | ![Spot-billed Pelican edited in Kestrel](docs/pelican-after.jpg) |
+| ![Grey Heron RAW before](docs/heron-before.jpg) | ![Grey Heron edited in Kestrel](docs/heron-after.jpg) |
+| ![Pied Kingfisher RAW before](docs/kingfisher-before.jpg) | ![Pied Kingfisher edited in Kestrel](docs/kingfisher-after.jpg) |
 
-[Bird example before](docs/eagle-before.jpg) · [After](docs/eagle-after.jpg) · [Photo credits and model terms](THIRD_PARTY.md)
+Nikon Z6 II RAWs developed in Kestrel · [Dependencies and model terms](THIRD_PARTY.md)
 
 ## Start on macOS
 
 1. Install [Python 3.12 for macOS](https://www.python.org/downloads/macos/) with Tk. Tested on Apple silicon. If you use the python.org installer, run its **Install Certificates.command** once.
-2. [Download the project ZIP](https://github.com/anikk7/kestrel/archive/refs/heads/main.zip) and extract it to a writable folder. Inside, expand **Kestrel.app.zip** and leave the app beside **launcher.py**.
-3. Open **Kestrel** and click **Start Kestrel**. The launcher installs the pinned packages and, by default, about 278 MB of local models. Review [model terms](THIRD_PARTY.md) before starting. If macOS blocks the unsigned app, run `python3.12 launcher.py` from the project folder to open the same window.
-4. Keep that window open. The editor opens at [127.0.0.1:8765](http://127.0.0.1:8765). Use **Stop server** when finished.
+2. [Download the project ZIP](https://github.com/anikk7/kestrel/archive/refs/heads/main.zip) and extract it to a writable folder.
+3. Launch Kestrel either from Terminal (`python3.12 launcher.py` inside the project folder) or by expanding **Kestrel.app.zip** beside **launcher.py** and opening **Kestrel**. Because the app bundle is unsigned, macOS Gatekeeper may block a first double-click — open **System Settings → Privacy & Security → Open Anyway**, or use `python3.12 launcher.py` to open the same window directly.
+4. Click **Start Kestrel**. The first run installs the pinned packages and, by default, about 278 MB of local models. Review [model terms](THIRD_PARTY.md) before starting.
+5. Keep that window open. The editor opens at [127.0.0.1:8765](http://127.0.0.1:8765). Use **Stop server** when finished.
 
 ## Try a shoot
 

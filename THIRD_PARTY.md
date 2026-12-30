@@ -20,8 +20,4 @@ Optional tools are installed separately. Follow the official instructions for [C
 
 ## Photographs
 
-The example pairs are resized JPEG exports of the unedited view and Kestrel's local Auto result. The three originals are public-domain or CC0 examples.
-
-- [Chelsea](https://scikit-image.org/docs/stable/api/skimage.data.html#skimage.data.chelsea), Stefan van der Walt, CC0 via scikit-image.
-- [Golden eagle](https://scikit-image.org/docs/stable/api/skimage.data.html#skimage.data.eagle), Dayane Machado, CC0 via scikit-image.
-- [Yellowstone Lake with Absaroka Mountains](https://commons.wikimedia.org/wiki/File:Yellowstone_Lake_with_Absaroka_Mountains_in_background_(50094098078).jpg), Diane Renkin, US National Park Service, public domain.
+The example pairs in `docs/` are resized, metadata-stripped JPEG exports of original Nikon Z6 II wildlife RAW photographs taken by the author at Ranganthittu Bird Sanctuary and developed in Kestrel.

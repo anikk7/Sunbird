@@ -21,8 +21,8 @@
 !/docs/
 /docs/*
 !/docs/*.md
-!/docs/chelsea*.jpg
-!/docs/lake*.jpg
-!/docs/eagle*.jpg
+!/docs/pelican*.jpg
+!/docs/heron*.jpg
+!/docs/kingfisher*.jpg
 !/launcher.py
 !/setup_models.py
