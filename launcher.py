@@ -24,11 +24,12 @@ URL = f"http://127.0.0.1:{PORT}"
 
 def prepare(models, status, isnet=True):
     """Only sync when requirements change or the user moves the folder."""
-    if sys.version_info[:2] != (3, 12):
+    if not ((3, 12) <= sys.version_info[:2] <= (3, 14)):
         found = f"{sys.version_info.major}.{sys.version_info.minor}"
+        extra = " (onnxruntime has no 3.15 wheels yet)" if sys.version_info[:2] >= (3, 15) else ""
         raise RuntimeError(
-            f"Kestrel requires Python 3.12 (found Python {found}). "
-            "Install Python 3.12 from python.org and run: python3.12 launcher.py"
+            f"Kestrel requires Python 3.12–3.14 (found {found}){extra}. "
+            "Install Python 3.12–3.14 from python.org."
         )
     LOG.parent.mkdir(exist_ok=True)
     fingerprint = hashlib.sha256(REQ.read_bytes() + str(ROOT).encode() + sys.version.encode()).hexdigest()

@@ -1,4 +1,4 @@
-# Tested with CPython 3.12 on Apple silicon. Install in an isolated environment.
+# Tested on Apple silicon with CPython 3.12 (wheels verified for 3.12–3.14). Install in an isolated environment.
 annotated-doc==0.0.7
 annotated-types==0.9.0
 anyio==4.17.0
