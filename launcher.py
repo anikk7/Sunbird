@@ -1,0 +1,205 @@
+"""Kestrel desktop launcher. Standard library only, separate from the server environment."""
+
+import hashlib
+import os
+from pathlib import Path
+import queue
+import socket
+import subprocess
+import sys
+import threading
+import time
+import urllib.request
+import webbrowser
+
+ROOT = Path(__file__).resolve().parent
+ENV = ROOT / ".kestrel-runtime"
+PY = ENV / "bin/python"
+REQ = ROOT / "requirements.txt"
+STAMP = ENV / "installed"
+LOG = Path.home() / ".kestrel" / "launcher.log"
+PORT = int(os.environ.get("PORT", "8765"))
+URL = f"http://127.0.0.1:{PORT}"
+
+
+def prepare(models, status, isnet=True):
+    """Only sync when requirements change or the user moves the folder."""
+    LOG.parent.mkdir(exist_ok=True)
+    fingerprint = hashlib.sha256(REQ.read_bytes() + str(ROOT).encode() + sys.version.encode()).hexdigest()
+    with LOG.open("w") as output:
+
+        def run(*cmd):
+            subprocess.run(cmd, cwd=ROOT, stdout=output, stderr=subprocess.STDOUT, check=True)
+
+        if not (PY.exists() and STAMP.exists() and STAMP.read_text() == fingerprint):
+            status("Preparing the private Python environment…")
+            run(sys.executable, "-m", "venv", str(ENV))
+            status("Installing dependencies from PyPI…")
+            run(
+                str(PY),
+                "-m",
+                "pip",
+                "install",
+                "--disable-pip-version-check",
+                "--only-binary=:all:",
+                "-r",
+                str(REQ),
+            )
+            run(str(PY), "-m", "pip", "check")
+            STAMP.write_text(fingerprint)
+        if models or isnet:
+            status("Checking and downloading local models…")
+            names = ["face_detection_yunet_2023mar.onnx", "depth_anything_v2_vits.onnx"] if models else []
+            if isnet:
+                names.append("isnet-general-use.onnx")
+            run(str(PY), "setup_models.py", *names)
+
+
+def start():
+    with socket.socket() as probe:
+        try:
+            probe.bind(("127.0.0.1", PORT))
+        except OSError as exc:
+            raise RuntimeError(f"Port {PORT} is in use. Close the previous server first.") from exc
+    with LOG.open("a") as log:
+        proc = subprocess.Popen(
+            [
+                str(PY),
+                "-m",
+                "uvicorn",
+                "kestrel.server:app",
+                "--host",
+                "127.0.0.1",
+                "--port",
+                str(PORT),
+                "--no-access-log",
+            ],
+            cwd=ROOT,
+            stdout=log,
+            stderr=log,
+        )
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    for _ in range(240):
+        if proc.poll() is not None:
+            raise RuntimeError("Server exited during startup.")
+        try:
+            with opener.open(URL, timeout=0.4) as response:
+                if b"<title>Kestrel" in response.read(2048):
+                    return proc
+        except OSError:
+            pass
+        time.sleep(0.25)
+    proc.terminate()
+    raise RuntimeError("Server did not respond in time.")
+
+
+def main():
+    import tkinter as tk
+    from tkinter import messagebox, ttk
+
+    root = tk.Tk()
+    root.title("Kestrel")
+    root.resizable(False, False)
+    panel = ttk.Frame(root, padding=26)
+    panel.pack()
+    ttk.Label(panel, text="Kestrel", font=("Helvetica", 26, "bold")).pack(anchor="w")
+    ttk.Label(panel, text="Import  /  Select  /  Develop", font=("Helvetica", 13)).pack(
+        anchor="w", pady=(2, 18)
+    )
+    models = tk.BooleanVar(value=True)
+    option = ttk.Checkbutton(panel, text="Install face and depth models if missing (100 MB)", variable=models)
+    option.pack(anchor="w")
+    isnet = tk.BooleanVar(value=True)
+    subject = ttk.Checkbutton(panel, text="Add IS-Net for wildlife masks (178 MB, see terms)", variable=isnet)
+    subject.pack(anchor="w")
+    ttk.Label(
+        panel,
+        text="First start installs Python packages. Optional models come from\nGitHub and Hugging Face. See third-party terms before use.",
+    ).pack(anchor="w", pady=8)
+    ttk.Button(
+        panel,
+        text="Third-party terms",
+        command=lambda: subprocess.Popen(["open", "-t", str(ROOT / "THIRD_PARTY.md")]),
+    ).pack(anchor="w")
+    status = tk.StringVar(value="Ready to start on this Mac")
+    ttk.Label(panel, textvariable=status, wraplength=410).pack(anchor="w", pady=16)
+    row = ttk.Frame(panel)
+    row.pack(fill="x")
+    pending = queue.Queue()
+    process = None
+    busy = False
+
+    def worker(install, wildlife):
+        try:
+            prepare(install, pending.put, wildlife)
+            pending.put("Starting the local server…")
+            pending.put(start())
+        except Exception as exc:
+            pending.put(exc)
+
+    def launch():
+        nonlocal busy
+        if busy:
+            return
+        if process and process.poll() is None:
+            webbrowser.open(URL)
+            return
+        busy = True
+        option.configure(state="disabled")
+        subject.configure(state="disabled")
+        button.configure(state="disabled")
+        threading.Thread(target=worker, args=(models.get(), isnet.get()), daemon=True).start()
+
+    def stop():
+        nonlocal process
+        if busy:
+            return
+        if process and process.poll() is None:
+            if not messagebox.askyesno(
+                "Stop Kestrel?", "Wait for any edits and exports to finish first. Stop the server now?"
+            ):
+                return
+            process.terminate()
+            status.set("Stopping server…")
+            button.configure(state="disabled")
+        else:
+            root.destroy()
+
+    def poll():
+        nonlocal process, busy
+        while not pending.empty():
+            msg = pending.get()
+            if isinstance(msg, str):
+                status.set(msg)
+                continue
+            busy = False
+            button.configure(state="normal")
+            if isinstance(msg, Exception):
+                option.configure(state="normal")
+                status.set(f"{str(msg)[:160]} See {LOG}. If model download failed, uncheck models and retry.")
+            else:
+                process = msg
+                status.set("Running at " + URL + "  ·  Keep this window open")
+                button.configure(text="Open editor")
+                webbrowser.open(URL)
+        if process and process.poll() is not None:
+            status.set("Server stopped." if process.returncode in (0, -15) else f"Server exited. See {LOG}")
+            process = None
+            button.configure(state="normal", text="Start Kestrel")
+            option.configure(state="normal")
+        subject.configure(state="disabled" if busy or process else "normal")
+        close.configure(state="disabled" if busy else "normal", text="Stop server" if process else "Quit")
+        root.after(200, poll)
+
+    close = ttk.Button(row, text="Quit", command=stop)
+    close.pack(side="left")
+    button = ttk.Button(row, text="Start Kestrel", command=launch)
+    button.pack(side="right")
+    root.protocol("WM_DELETE_WINDOW", stop)
+    root.bind("<Return>", lambda event: button.invoke())
+    root.after(200, poll)
+    root.mainloop()
+
+
+if __name__ == "__main__":
+    main()

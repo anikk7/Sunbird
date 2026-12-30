@@ -1,0 +1,33 @@
+# Kestrel
+
+A local photo editor for Mac. Pick the best frames from a burst, develop RAWs with editable masks, and export full-resolution JPEGs. Works without an AI account.
+
+| Before | Kestrel Auto |
+| --- | --- |
+| ![Chelsea before](docs/chelsea-before.jpg) | ![Chelsea with local subject adjustments](docs/chelsea-after.jpg) |
+| ![Yellowstone Lake before](docs/lake-before.jpg) | ![Yellowstone Lake with protected highlights](docs/lake-after.jpg) |
+
+[Bird example before](docs/eagle-before.jpg) · [After](docs/eagle-after.jpg) · [Photo credits and model terms](THIRD_PARTY.md)
+
+## Start on macOS
+
+1. Install [Python 3.12 for macOS](https://www.python.org/downloads/macos/) with Tk. Tested on Apple silicon. If you use the python.org installer, run its **Install Certificates.command** once.
+2. [Download the project ZIP](https://github.com/anikk7/kestrel/archive/refs/heads/main.zip) and extract it to a writable folder. Inside, expand **Kestrel.app.zip** and leave the app beside **launcher.py**.
+3. Open **Kestrel** and click **Start Kestrel**. The launcher installs the pinned packages and, by default, about 278 MB of local models. Review [model terms](THIRD_PARTY.md) before starting. If macOS blocks the unsigned app, run `python3.12 launcher.py` from the project folder to open the same window.
+4. Keep that window open. The editor opens at [127.0.0.1:8765](http://127.0.0.1:8765). Use **Stop server** when finished.
+
+## Try a shoot
+
+Choose Nikon (NEF/NRW), Canon (CR2/CR3), Sony (ARW) or Mixed. DNG, JPEG, PNG and TIFF are always included. RAW compatibility depends on the camera and LibRaw. Change the filter in **Setup**, then rescan.
+
+**Import & Cull** → scan a folder or card, analyze, check the picks and import. **Library** → batch edit or double-click a photo. **Develop** → choose a look, adjust masks and export to **Edited**. Originals stay in place. The examples above are never imported automatically.
+
+**Auto** estimates the scene. Override it for birds, animals and pets, human portraits or landscapes. People and landscapes keep the full frame. Review focus and framing before export.
+
+## Privacy and AI
+
+Settings, cached previews and edits live in `~/.kestrel`. The default library is `~/Pictures/Kestrel`. A fresh profile starts empty. Existing profiles keep their library.
+
+AI providers start off. **Setup** checks Claude Code, Codex, Antigravity and Ollama. **Settings** lets you test them and assign a Judge, Architect and Reviewer. Cloud roles send previews and instructions, and may cost money. Provider **Auto** can try multiple services. Use local models and keep cloud roles off for private photos.
+
+[MIT license](LICENSE) for Kestrel code · [Dependencies and credits](THIRD_PARTY.md) · Run tests with `.kestrel-runtime/bin/python -m unittest discover -s tests`

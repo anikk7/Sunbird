@@ -1,0 +1,28 @@
+# Allow only release files. Keep imports, camera originals, demos, metadata,
+# local environments, credentials and model weights out of version control.
+/*
+!/.gitignore
+!/LICENSE
+!/README.md
+!/THIRD_PARTY.md
+!/requirements.txt
+!/Kestrel.app.zip
+!/kestrel/
+/kestrel/*
+!/kestrel/*.py
+!/web/
+/web/*
+!/web/*.html
+!/web/*.css
+!/web/*.js
+!/tests/
+/tests/*
+!/tests/test_*.py
+!/docs/
+/docs/*
+!/docs/*.md
+!/docs/chelsea*.jpg
+!/docs/lake*.jpg
+!/docs/eagle*.jpg
+!/launcher.py
+!/setup_models.py
