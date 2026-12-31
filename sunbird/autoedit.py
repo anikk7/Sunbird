@@ -4,6 +4,7 @@ from __future__ import annotations
 import copy
 import json
 import math
+from pathlib import Path
 import time
 
 import cv2
@@ -1637,6 +1638,10 @@ def _frontier_usable(engine: str | None) -> bool:
     return False
 
 
+def _stage_log(path: str, msg: str) -> None:
+    print(f"[sunbird] {Path(path).name}: {msg}", flush=True)
+
+
 def _single(path: str, look: str = "auto", warmth: str = "neutral", engine: str | None = None,
               crop: bool = True, aspect: float | None = None, review: bool = True,
               architect_model: str | None = None, reviewer_engine: str | None = None,
@@ -1644,7 +1649,10 @@ def _single(path: str, look: str = "auto", warmth: str = "neutral", engine: str 
     """Photo-adaptive edit using two-pass segmentation, orthogonal attributes, confidence-aware
     decoupled 3D depth masks, spatial diagnostic sheet, and independent Architect + Reviewer providers/models."""
     arch_prov, arch_mod = ai.resolve_role("architect", engine, architect_model)
+    t_an = time.perf_counter()
+    _stage_log(path, "segment + depth + analysis...")
     a = analyze(path, animals)
+    _stage_log(path, f"segment + depth + analysis done ({time.perf_counter() - t_an:.1f}s)")
     # The upper-lobe heuristic is specific to perched birds. Avoid
     # local brightening and eye masks on fur, ears, and whiskers.
     if mode=="animal" and not animals:
@@ -1675,17 +1683,23 @@ def _single(path: str, look: str = "auto", warmth: str = "neutral", engine: str 
         prompt = prompts.EDITOR.replace("{style}", style_brief).replace("{facts}", _editor_facts(a))
         orig_crop = _subject_crop(path, pipeline.defaults(), a, size=768)
         diag = _spatial_diagnostic_sheet(a, proposed_crop)
+        t_arch = time.perf_counter()
+        _stage_log(path, f"architect {arch_prov}{f' ({arch_mod})' if arch_mod else ''}...")
         plan, used, err = ai.ask(
             prompt, [disp, orig_crop, diag], arch_prov, prompts.EDITOR_SCHEMA,
             model=arch_mod or None, allow_failover=True, status_notes=notes, frontier_only=True,
         )
+        _stage_log(path, f"architect done ({time.perf_counter() - t_arch:.1f}s, used={used}{f', err={err[:80]}' if err else ''})")
         if plan is not None:
             used_arch_model = (arch_mod if used == arch_prov else "") or ai.default_model(used)
 
     if plan is None and arch_prov in ("auto", "gemma"):
         g_mod = (arch_mod if arch_prov == "gemma" else "") or ai.default_model("gemma")
+        t_g = time.perf_counter()
+        _stage_log(path, f"local director gemma ({g_mod})...")
         d, used, err2 = ai.ask(prompts.ART_DIRECTOR.replace("{facts}", _facts(a)), [disp], "gemma",
                                prompts.ART_SCHEMA, model=g_mod)
+        _stage_log(path, f"local director done ({time.perf_counter() - t_g:.1f}s)")
         d = {k: v for k, v in (d or {}).items() if k in GEMMA_TRUSTED}
         err = err2 if not d else err
         if d:
@@ -1695,7 +1709,10 @@ def _single(path: str, look: str = "auto", warmth: str = "neutral", engine: str 
     if plan:
         corrected = choices.corrections(plan, a)
         if corrected:
+            t_re = time.perf_counter()
+            _stage_log(path, "re-segmenting from architect boxes...")
             retry = analyze(path, corrected)
+            _stage_log(path, f"re-segment done ({time.perf_counter() - t_re:.1f}s)")
             if retry["area"] >= .002:
                 animals, a, at = corrected, retry, retry["attrs"]
                 effective_look = explicit_look or at["tonality"]
@@ -1727,7 +1744,9 @@ def _single(path: str, look: str = "auto", warmth: str = "neutral", engine: str 
     if not frontier_made:
         taste.adapt(P, examples)
     strict = not frontier_made and (explicit_look == "natural" or at["tonality"] == "high_key")
+    t_gd = time.perf_counter()
     P = guard(path, P, a, strict=strict, warmth=warmth, notes=notes, meter=meter, look=effective_look)
+    _stage_log(path, f"quality guard done ({time.perf_counter() - t_gd:.1f}s)")
 
     has_subject = a["area"] >= 0.002
 
@@ -1759,7 +1778,10 @@ def _single(path: str, look: str = "auto", warmth: str = "neutral", engine: str 
         if can_review:
             try:
                 if init_crop:
+                    t_cmp = time.perf_counter()
+                    _stage_log(path, f"composition vote {rev_prov}{f' ({rev_mod})' if rev_mod else ''}...")
                     init_crop = choices.compose(path, P, a, rev_prov, rev_mod, notes, aspect)
+                    _stage_log(path, f"composition vote done ({time.perf_counter() - t_cmp:.1f}s)")
                     P["crop"] = init_crop
                 e, img = meter.measure(P)
                 P0 = copy.deepcopy(P)
@@ -1775,11 +1797,14 @@ def _single(path: str, look: str = "auto", warmth: str = "neutral", engine: str 
                       .replace("{plan}", json.dumps(post_guard_plan, separators=(",", ":"))))
                 orig_full = pipeline.to_u8(pipeline.render_path(path, pipeline.defaults(), 1024, apply_crop=False))
                 edited_final = pipeline.to_u8(pipeline.render_path(path, P, 1024, apply_crop=True))
+                t_rev = time.perf_counter()
+                _stage_log(path, f"reviewer {rev_prov}{f' ({rev_mod})' if rev_mod else ''}...")
                 plan2, used2, err2 = ai.ask(
                     rp, [orig_full, edited_final, _subject_crop(path, P, a)],
                     rev_prov, prompts.EDITOR_REVIEW_SCHEMA, model=rev_mod or None,
                     allow_failover=True, status_notes=notes, frontier_only=(rev_prov != "gemma"),
                 )
+                _stage_log(path, f"reviewer done ({time.perf_counter() - t_rev:.1f}s, used={used2}{f', err={err2[:80]}' if err2 else ''})")
                 if plan2:
                     rev_mod_actual = (rev_mod if used2 == rev_prov else "") or ai.default_model(used2)
                     review_info = {
@@ -1960,19 +1985,27 @@ def auto_edit(path, look="auto", warmth="neutral", engine=None, crop=True, aspec
               review=True, architect_model=None, reviewer_engine=None, reviewer_model=None,
               compare=False, detect=True, personalize=True, subject_mode="animal"):
     """One guarded recipe, or three independent recipes judged against the original."""
+    t_total = time.perf_counter()
     provider,model = ai.resolve_role("architect",engine,architect_model)
     mode, boxes = scenes.resolve(path, subject_mode)
+    _stage_log(path, f"auto_edit start (mode={mode}, architect={provider}{f'/{model}' if model else ''}, reviewer={reviewer_engine or 'default'})")
     if mode in ("portrait","landscape"):
         examples=taste.nearest(path) if personalize else []
-        return scenes.edit(path,mode,boxes,look,warmth,provider,model,review,reviewer_engine,reviewer_model,compare,examples)
+        res = scenes.edit(path,mode,boxes,look,warmth,provider,model,review,reviewer_engine,reviewer_model,compare,examples)
+        _stage_log(path, f"auto_edit finished ({time.perf_counter() - t_total:.1f}s total)")
+        return res
     animals,notes = [],[]
     if detect and provider != "off":
         detector=wildlife.local_model()
         if detector:
             try:
+                t_loc = time.perf_counter()
+                _stage_log(path, f"local animal locator ({detector})...")
                 animals=wildlife.locate(path,detector,mode)
+                _stage_log(path, f"local animal locator done ({time.perf_counter() - t_loc:.1f}s, {len(animals)} detections)")
                 notes.append(f"Local animal locator: {len(animals)} detections")
             except Exception as exc:
+                _stage_log(path, f"local animal locator failed ({str(exc)[:80]})")
                 notes.append(f"Local detection unavailable: {str(exc)[:100]}")
         else:
             notes.append("No local vision model available. Using segmentation.")
@@ -2036,6 +2069,7 @@ def auto_edit(path, look="auto", warmth="neutral", engine=None, crop=True, aspec
     if result["params"] != pipeline.defaults():
         result["params"]["_subject_mode"] = mode
     result["summary"]["notes"].extend(notes)
+    _stage_log(path, f"auto_edit finished ({time.perf_counter() - t_total:.1f}s total)")
     return result
 
 

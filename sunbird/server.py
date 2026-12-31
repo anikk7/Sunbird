@@ -429,6 +429,8 @@ def _render_export(path: str, P: dict, quality: int | None = None, long_edge: in
     """Render and atomically save an edited photo as a high-quality JPEG with EXIF.
     Writes to a .part temp file first so interrupted exports never leave corrupted JPEGs."""
     s = load_settings()
+    t_exp = time.perf_counter()
+    print(f"[sunbird] {Path(path).name}: exporting JPEG...", flush=True)
     q = int(s.get("export_quality", 92) if quality is None else quality)
     le = int((s.get("export_long_edge", 0) if long_edge is None else long_edge) or 0)
     y = pipeline.render_path(path, P, None)
@@ -453,6 +455,7 @@ def _render_export(path: str, P: dict, quality: int | None = None, long_edge: in
     photoio.write_sidecar(path, {"export": {
         "key":versions.export_key(path,P,q,le), "file":versions.stamp(out),
         "quality":q,"long_edge":le,"params":P,"inspection":inspection}})
+    print(f"[sunbird] {Path(path).name}: exported {out.parent.name}/{out.name} ({time.perf_counter() - t_exp:.1f}s)", flush=True)
     return str(out)
 
 
