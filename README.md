@@ -13,7 +13,7 @@ Nikon Z6 II RAWs developed in Sunbird · [Dependencies and model terms](THIRD_PA
 ## Start on macOS
 
 1. Install [Python 3.12–3.14 for macOS](https://www.python.org/downloads/macos/) with Tk (Python 3.15 is not supported yet while `onnxruntime` adds 3.15 wheels). Tested on Apple silicon. If you use the python.org installer, run its **Install Certificates.command** once.
-2. [Download the project ZIP](https://github.com/anikk7/kestrel/archive/refs/heads/main.zip) and extract it to a writable folder.
+2. [Download the project ZIP](https://github.com/anikk7/Sunbird/archive/refs/heads/main.zip) and extract it to a writable folder.
 3. Launch Sunbird either from Terminal (`python3.12 launcher.py` — or `python3.13` / `python3.14` — inside the project folder) or by expanding **Sunbird.app.zip** and opening **Sunbird**. Because the app bundle is unsigned, macOS Gatekeeper may block a first double-click — open **System Settings → Privacy & Security → Open Anyway** (and if macOS isolates the downloaded app, **Sunbird** will ask once to select the folder containing `launcher.py`).
 4. Click **Start Sunbird**. The first run installs the pinned packages and, by default, about 278 MB of local models. Review [model terms](THIRD_PARTY.md) before starting.
 5. Keep that window open. The editor opens at [127.0.0.1:8765](http://127.0.0.1:8765). Use **Stop server** when finished.
