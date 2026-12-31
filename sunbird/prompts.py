@@ -10,7 +10,7 @@ from __future__ import annotations
 
 LOOKS = ["natural", "moody", "golden", "high_key", "low_key", "cinematic", "bw"]
 
-# ---------------------------------------------------------------- shared knowledge
+# Shared guidance
 
 PRINCIPLES = """WILDLIFE EDITING PRINCIPLES (natural, competition-safe):
 1. The eye is the anchor. It must read as sharp. Lift the eye/face subtly (+0.15 to +0.35 EV), add clarity and a touch of saturation to the iris, keep the catchlight bright. Lifting the face lifts the whole picture.
@@ -39,7 +39,7 @@ LIGHT = """READING THE LIGHT:
 - backlit: rim light around fur/feathers. Keep the glowing rim, lift shadows on the subject's face, don't flatten the glow.
 - low_light: dawn/dusk/forest gloom, high ISO. Keep the atmosphere but make the animal readable, protect against noise, avoid heavy clarity."""
 
-# ---------------------------------------------------------------- art director
+# Scene reader
 
 ART_DIRECTOR = """You are an award-winning wildlife photographer and editor (think Wildlife Photographer of the Year jury standard), art-directing a natural, high-impact edit of this frame.
 
@@ -93,7 +93,7 @@ ART_SCHEMA = {
                  "subject_lift", "background_darken", "keeper", "notes"],
 }
 
-# ---------------------------------------------------------------- culling judge
+# Culling judge
 
 JUDGE = """You are a wildlife photography competition judge and an experienced photo editor, helping a
 photographer pick keepers from a memory card. Image 1 is the full frame (exposure roughly normalised).
@@ -212,7 +212,7 @@ BURST_JUDGE_SCHEMA = {
 }
 
 
-# ---------------------------------------------------------------- edit critic
+# Edit critique
 
 CRITIC = """You are a meticulous wildlife photo editor reviewing an edit before it goes into a portfolio.
 Image 1 is the unedited photo. Image 2 is the current edit.
@@ -267,7 +267,7 @@ CRITIC_LIMITS = {"exposure": 0.5, "contrast": 25, "highlights": 30, "shadows": 3
                  "background_saturation": 25, "background_clarity": 15, "glow_exposure": 0.5}
 
 
-# ---------------------------------------------------------------- editor (Claude writes the whole edit)
+# Full-recipe editor
 #
 # The art director above only labels the scene; a fixed recipe then did the editing, which produced the
 # "sticker" look (a brightened cut-out on a darkened background). Here Claude writes the actual recipe:

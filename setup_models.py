@@ -29,7 +29,9 @@ def install(name):
     ROOT.mkdir(exist_ok=True)
     target = ROOT / name
     if target.is_file():
+        print(f"Model already present: {name}", flush=True)
         return
+    print(f"Downloading {name}...", flush=True)
     with tempfile.TemporaryDirectory(dir=ROOT) as tmp:
         part = Path(tmp) / "download"
         subprocess.run(
@@ -53,6 +55,7 @@ def install(name):
             if hashlib.file_digest(stream, "sha256").hexdigest() != digest:
                 raise ValueError(f"Checksum failed for {name}")
         part.replace(target)
+    print(f"Installed {name}", flush=True)
 
 
 if __name__ == "__main__":

@@ -18,7 +18,7 @@ JOBS: dict[str, dict] = {}
 _pool = ThreadPoolExecutor(max_workers=4)
 
 
-# ------------------------------------------------------------------ sources
+# Sources
 
 def list_sources() -> list[dict]:
     out = []
@@ -76,7 +76,7 @@ def scan(root: str, camera: str = "all") -> list[dict]:
     return items
 
 
-# ------------------------------------------------------------------ jobs
+# Background jobs
 
 def new_job(kind: str, total: int) -> dict:
     jid = uuid.uuid4().hex[:10]
@@ -122,7 +122,7 @@ def run_job(job: dict, items: list, fn, workers: int = 4, finish=None):
     return job
 
 
-# ------------------------------------------------------------------ import
+# Import copy
 
 def dest_folder(root: str, template: str, event: str, ts: float | None) -> Path:
     dt = datetime.fromtimestamp(ts or time.time())

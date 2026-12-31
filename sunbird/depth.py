@@ -1,10 +1,4 @@
-"""Monocular 3D relative depth estimation (Depth Anything V2 Small, ONNX) with:
-  - Aspect-preserving letterbox padding into the fixed 518x518 ONNX input (no 3:2 squash!)
-  - Optical 3D depth masks: `depth_bg` (far background), `depth_fg` (near clutter), and
-    `support` (perch/branch/ground at the animal's focal plane that shares the animal's light!)
-  - Multi-scale depth boundary confidence estimation so uncertain depth boundaries automatically
-    dial back depth tonal darkening while keeping smooth background denoising intact.
-"""
+"""Monocular relative depth estimation (Depth Anything V2 Small, ONNX) and depth-based masks."""
 from __future__ import annotations
 
 import threading
@@ -116,13 +110,12 @@ def depth_map(path: str, preview: np.ndarray | None = None) -> np.ndarray:
 
 
 def depth_confidence(depth: np.ndarray, subj: np.ndarray) -> dict:
-    """Estimate how trustworthy the monocular depth boundary is around the animal.
-    Checks:
-      1) Clear depth gap between animal focal plane and distant background (`depth_gap`).
-      2) Internal depth coherence on the animal (`subj_iqr` — wild jumps inside the animal mean noisy depth!).
-      3) Boundary stability (`ring_grad` — extreme abrupt depth cliff right at thin twigs/feathers predicts halos!).
-      4) Multi-scale consistency (comparing full depth vs smooth half-scale depth around the animal boundary).
-    Returns {confidence: 0..1, depth_gap: float, profile: shallow_clean|layered|compressed|uncertain}."""
+    """Estimate boundary reliability of monocular depth around the subject.
+
+    Combines subject-background depth gap, internal subject IQR, multi-scale
+    stability in the outer ring, and edge steepness. Returns
+    {confidence, depth_gap, edge_cliff, profile}.
+    """
     H, W = depth.shape[:2]
     core = subj > 0.60
     bg = subj < 0.20
@@ -137,20 +130,15 @@ def depth_confidence(depth: np.ndarray, subj: np.ndarray) -> dict:
     gap = float(max(0.0, z_sub_lo - z_bg_far))
     subj_iqr = float(z_sub_hi - z_sub_lo)
 
-    # Boundary ring around subject
+    # Outer boundary ring around the subject.
     su8 = (subj > 0.5).astype(np.uint8)
     r_out = max(3, int(0.018 * max(H, W)))
     ring = (cv2.dilate(su8, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * r_out + 1, 2 * r_out + 1))) > 0) & (su8 == 0)
-    # Multi-scale stability: how much does the boundary depth shift under moderate spatial smoothing?
     d_coarse = tone.blur_fast(depth, max(4.0, 0.025 * max(H, W)))
     scale_diff = float(np.mean(np.abs(depth[ring] - d_coarse[ring]))) if ring.sum() > 40 else 0.10
-    # Steepness of depth drop right at the animal's immediate outer edge (predicts halos on small birds in twigs!)
     ring_med = float(np.median(depth[ring])) if ring.sum() > 40 else z_bg_med
     edge_cliff = float(max(0.0, z_sub_med - ring_med))
 
-    # Confidence scoring:
-    # - Good gap (0.18..0.55), low internal animal variance, and smooth non-cliff boundary -> high confidence (0.85..1.0)
-    # - Tiny gap (<0.10), noisy internal depth (>0.28), or harsh sudden cliff (>0.40) -> lower confidence (0.25..0.60)
     c_gap = float(tone.smoothstep(0.06, 0.26, gap))
     c_cohere = float(1.0 - 0.65 * tone.smoothstep(0.14, 0.38, subj_iqr))
     c_scale = float(1.0 - 0.60 * tone.smoothstep(0.07, 0.22, scale_diff))
@@ -183,7 +171,7 @@ def depth_bg_mask(depth: np.ndarray, subj: np.ndarray, feather: float = 0.55) ->
     z_bg_far = float(np.percentile(depth[bg_area], 15))
     z_gap = z_sub_lo - z_bg_far
 
-    # Wider optical feather band when feather is high or when depth cliff is steep (prevents edge halos!)
+    # Widen the transition band on steeper depth cliffs to reduce edge halos.
     band = max(0.16, 0.12 + 0.38 * float(np.clip(feather, 0.0, 1.0)) * max(z_gap, 0.24))
     edge_hi = z_sub_lo - 0.025
     edge_lo = edge_hi - band
@@ -262,8 +250,7 @@ def support_mask(depth: np.ndarray, subj: np.ndarray, feather: float = 0.50,
     z_contact = float(np.median(depth[contact_px])) if contact_px.sum() > 20 else float(np.median(depth[core]))
     depth_match = np.exp(-((depth - z_contact) / 0.18) ** 2).astype(np.float32)
 
-    # Spatial connectivity from the animal's perimeter: keep only focal-plane non-sky structures
-    # that actually touch (or sit within close contact of) the animal!
+    # Keep only focal-plane non-sky regions connected to the subject perimeter.
     cand = (focal > 0.30) & (non_sky > 0.45) & (depth_match > 0.30) & (~core)
     su8 = core.astype(np.uint8)
     touch_r = max(4, int(0.020 * max(H, W)))

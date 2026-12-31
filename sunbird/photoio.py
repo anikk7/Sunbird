@@ -110,7 +110,7 @@ def exif_bytes_for_export(path: str | Path) -> bytes | None:
         if tag in src:
             ex[tag] = src[tag]
     ex[0x0112] = 1
-    ex[0x0131] = "Kestrel"
+    ex[0x0131] = "Sunbird"
     ifd = ex.get_ifd(_EXIF_IFD)
     for tag in (0x829A, 0x829D, 0x8827, 0x9003, 0x9004, 0x920A, 0xA405, 0xA434, 0x9204, 0x9291):
         if tag in sub:
@@ -295,12 +295,10 @@ def load_linear(path: str | Path, max_side: int | None = None) -> np.ndarray:
         return lin
 
 
-# ---------------------------------------------------------------- edit files ("sidecars")
+# Sidecar edit storage
 #
-# Edits live in ~/.kestrel/edits/, mirroring the photo's absolute path:
-#   ~/Pictures/Kestrel/Trip/example.NEF  ->  ~/.kestrel/edits/Users/<you>/Pictures/Kestrel/Trip/example.NEF.json
-# so the photo folders contain only photos. Files left next to photos by older versions
-# (example.NEF.kestrel.json) are moved into the store the first time they're read.
+# Edits live in ~/.sunbird/edits/, mirroring the photo's absolute path so photo
+# folders stay clean. Legacy sidecars next to photos are migrated on first read.
 
 _sc_lock = threading.RLock()
 

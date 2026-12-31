@@ -1,10 +1,10 @@
 # Dependencies, data and credits
 
-Kestrel's original code is [MIT licensed](LICENSE). External packages, services, models and photographs retain their own terms. This distribution contains source, a small macOS launcher and example JPEGs. It excludes third-party executables, trained weights, datasets and user libraries.
+Sunbird's original code is [MIT licensed](LICENSE). External packages, services, models and photographs retain their own terms. This distribution contains source, a small macOS launcher and example JPEGs. It excludes third-party executables, trained weights, datasets and user libraries.
 
 ## Optional models
 
-Both download boxes are selected by default. Clear either before first start to skip it. [The downloader](setup_models.py) fetches the files over HTTPS and checks SHA-256 before installing. Previously installed models remain available. Without a model, Kestrel uses approximate saliency or depth, or applies global portrait corrections without face masks.
+Both download boxes are selected by default. Clear either before first start to skip it. [The downloader](setup_models.py) fetches the files over HTTPS and checks SHA-256 before installing. Previously installed models remain available. Without a model, Sunbird uses approximate saliency or depth, or applies global portrait corrections without face masks.
 
 | Component | Use and terms |
 | --- | --- |
@@ -20,4 +20,4 @@ Optional tools are installed separately. Follow the official instructions for [C
 
 ## Photographs
 
-The example pairs in `docs/` are resized, metadata-stripped JPEG exports of original Nikon Z6 II wildlife RAW photographs taken by the author at Ranganthittu Bird Sanctuary and developed in Kestrel.
+The example pairs in `docs/` are resized, metadata-stripped JPEG exports of original Nikon Z6 II wildlife RAW photographs taken by the author at Ranganthittu Bird Sanctuary and developed in Sunbird.

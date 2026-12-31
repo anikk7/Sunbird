@@ -1,20 +1,4 @@
-"""Auto-edit: two-pass subject/support/depth analysis -> orthogonal scene attributes ->
-spatially-informed AI / algorithmic Lightroom-grade edit -> adaptive halo backoff & quality guard.
-
-Phase 1 + Phase 2 architecture:
-  1. Three Distinct Masks: `subject` (two-pass refined animal matte for detail/colour),
-     `support` (focal-plane perch/branch/ground sharing the animal's light), and
-     `depth_bg` / `depth_fg` (aspect-preserved 3D depth masks with boundary confidence).
-  2. Decoupled Depth Lighting: background bokeh/NR is separated from background darkening,
-     scaled by `depth_confidence`, and adaptively backed off if any halo is detected.
-  3. Orthogonal Scene Attributes: independent lighting, habitat (with fixed blue-sky detector),
-     tonality, colour temperature, subject tonality, depth profile, and composition — each
-     dimension controls ONLY its own sliders (no cool-sky backlit birds forced warm!).
-  4. Spatially-Informed AI Architect: receives (1) Original, (2) 1:1 High-Res Subject Crop,
-     and (3) Labeled 2x2 Spatial Diagnostic Sheet (Mask+Support | 3D Depth | Hotspots | Crop).
-  5. Post-Guard Reviewer Sync: reviewer receives the EXACT post-guard recipe matching Image 2,
-     judges strictly against the target style/attributes, and can keep the first edit unchanged.
-"""
+"""Automated photo development: scene analysis, masking, recipe generation, and halo guard."""
 from __future__ import annotations
 
 import copy
@@ -41,7 +25,7 @@ LOOK_NAMES = {
 }
 
 
-# ------------------------------------------------------------------ analysis & attributes
+# Analysis & scene attributes
 
 def _weighted_pct(v, w, q):
     o = np.argsort(v)
@@ -62,8 +46,7 @@ def _looks_like_flower_or_non_animal(disp: np.ndarray, hard: np.ndarray) -> bool
 
 
 def _auto_head_eye(disp: np.ndarray, hard: np.ndarray, bbox: list[float]) -> tuple[list[float], list[float] | None, str]:
-    """Locate the likeliest head lobe and (only with strict confidence!) a crisp dark-pupil +
-    bright-catchlight eye candidate inside the subject."""
+    """Estimate head position and a high-confidence eye candidate inside the subject."""
     H, W = hard.shape
     ys, xs = np.nonzero(hard)
     if ys.size < 80:
@@ -115,7 +98,7 @@ def _auto_head_eye(disp: np.ndarray, hard: np.ndarray, bbox: list[float]) -> tup
         em = hard[ey0:ey1, ex0:ex1]
         if em.sum() > 25:
             er = eye_resp[ey0:ey1, ex0:ex1] * em
-            # Strict peak threshold — skip eye mask rather than placing a false bright dot!
+            # Require a strong pupil/catchlight peak before placing an eye mask.
             if float(er.max()) > 0.36:
                 iy, ix = np.unravel_index(int(np.argmax(er)), er.shape)
                 eye_pt = [float((ex0 + ix) / W), float((ey0 + iy) / H)]
@@ -190,8 +173,7 @@ def _find_bright_spots(Yd: np.ndarray, hard: np.ndarray, bg_med: float) -> list[
 
 
 def analyze_attributes(a: dict) -> dict:
-    """Classify the photograph along 7 INDEPENDENT orthogonal photographic dimensions
-    so every dimension controls ONLY its own sliders (fixing e.g. cool blue-sky backlit birds!)."""
+    """Classify the frame along orthogonal lighting, habitat, tonality, color, depth, and framing axes."""
     bg_med = a["bg_med_d"]
     bg_p90 = a["bg_p90_d"]
     sky = a["bg_sky_frac"]
@@ -202,7 +184,7 @@ def analyze_attributes(a: dict) -> dict:
     ls = a["log_std"]
     side = a.get("animal_light_side", "diffuse")
 
-    # 1) Lighting
+    # Lighting
     if side == "back" or (bg_p90 > 0.72 and a["subj_L50"] < 40 and bg_med > a["subj_med_d"] + 0.16):
         lighting = "rim_backlit"
     elif sky > 0.08 and bg_med > 0.25 and ls > 1.70:
@@ -216,7 +198,7 @@ def analyze_attributes(a: dict) -> dict:
     else:
         lighting = "diffuse"
 
-    # 2) Habitat (fixed blue-sky detection: saturated mid-tone blue sky counts as sky!)
+    # Habitat
     if sky > 0.30 or blue_sky > 0.18:
         habitat = "sky"
     elif bg_med < 0.12 and green < 0.08 and earth < 0.08:
@@ -230,7 +212,7 @@ def analyze_attributes(a: dict) -> dict:
     else:
         habitat = "mixed"
 
-    # 3) Tonality (check silhouette BEFORE high_key so dark birds against bright sky stay silhouettes!)
+    # Tonality (check silhouette before high_key for dark subjects against bright sky).
     if a["subj_L50"] < 24 and bg_med > 0.45:
         tonality = "silhouette"
     elif bg_med > 0.56 or (sky > 0.45 and bg_med > 0.42):
@@ -240,7 +222,7 @@ def analyze_attributes(a: dict) -> dict:
     else:
         tonality = "balanced"
 
-    # 4) Colour temperature (independent of backlight; avoid double-counting blue_sky inside bg_cool_frac!)
+    # Color temperature (use max so blue_sky is not double-counted in bg_cool_frac).
     cool_frac = max(blue_sky, a.get("bg_cool_frac", 0.0))
     if cool_frac > 0.16 and warm_bg < 0.18:
         color_temp = "cool"
@@ -251,7 +233,7 @@ def analyze_attributes(a: dict) -> dict:
     else:
         color_temp = "neutral"
 
-    # 5) Subject tonality
+    # Subject tonality
     if a["subj_L50"] > 68 and a.get("subj_sat", 0) < 0.20:
         subject_tonality = "bright_white"
     elif a["subj_L50"] < 24 and a.get("subj_sat", 0) < 0.28:
@@ -261,10 +243,10 @@ def analyze_attributes(a: dict) -> dict:
     else:
         subject_tonality = "mid_toned"
 
-    # 6) Depth profile (from confidence-aware depth estimator)
+    # Depth profile
     depth_profile = a.get("depth_profile", "uncertain")
 
-    # 7) Composition
+    # Composition
     if a.get("n_subjects", 1) >= 2:
         composition = "multi_subject"
     elif a["area"] >= 0.14:
@@ -272,7 +254,7 @@ def analyze_attributes(a: dict) -> dict:
     else:
         composition = "environmental"
 
-    # 8) Overarching photographic intent (governs editing priority above measured attributes)
+    # Photographic intent
     if tonality == "silhouette" or (lighting == "rim_backlit" and subject_tonality == "dark_plumage" and habitat == "sky"):
         intent = "graphic_silhouette"
     elif tonality == "high_key":
@@ -369,7 +351,7 @@ def analyze(path: str, animals=None) -> dict:
     sup_mask = D.support_mask(dm, S, rgb_disp=disp) if hard.sum() > 80 else np.zeros((H, W), np.float32)
     support_area = float((sup_mask > 0.35).mean())
 
-    # Scene colour composition (with FIXED blue-sky detector: catches mid-tone saturated blue sky too!)
+    # Scene color composition (includes saturated mid-tone blue sky).
     hsv = cv2.cvtColor(np.clip(disp, 0, 1).astype(np.float32), cv2.COLOR_RGB2HSV)
     hh, ss, vv = hsv[..., 0], hsv[..., 1], hsv[..., 2]
     bg_cnt = max(1, bg.sum())
@@ -435,7 +417,7 @@ def _facts(a: dict) -> str:
             f"subject covers {a['area']*100:.1f}%, bbox {np.round(a['bbox'], 2).tolist()}, ISO {a['iso']:.0f}")
 
 
-# ------------------------------------------------------------------ building blocks
+# Building blocks
 
 def _base_tone(a: dict) -> dict:
     P: dict = {}
@@ -480,7 +462,7 @@ def _base_tone(a: dict) -> dict:
     return P
 
 
-# ------------------------------------------------------------------ composition
+# Composition
 
 def _crop_anatomy_coverage(hard: np.ndarray, crop: dict) -> float:
     """Fraction of detected animal pixels comfortably inside the crop rectangle."""
@@ -498,15 +480,13 @@ def _crop_anatomy_coverage(hard: np.ndarray, crop: dict) -> float:
 
 
 def auto_crop(a: dict, facing: str, head: list | None, aspect: float | None = None) -> dict | None:
-    """Rule-of-thirds crop with lead room and strict anatomy validation.
-    Guarantees the full detected animal (including tails, beaks, and secondary subjects)
-    remains inside the crop with breathing room — if not, expands or keeps full frame."""
+    """Rule-of-thirds crop with lead room and subject-coverage validation."""
     W, H = a["W"], a["H"]
     if a["area"] < 0.002:
         return None
     hard = a.get("hard")
     if hard is not None and hard.sum() >= 20:
-        # Union bounding box of ALL detected animal pixels so no tail/beak/partner is ever cut
+        # Union bounding box over all detected subject pixels to avoid clipping appendages.
         ys, xs = np.nonzero(hard)
         hx0, hy0, hx1, hy1 = xs.min() / W, ys.min() / H, (xs.max() + 1) / W, (ys.max() + 1) / H
         bx0, by0, bx1, by1 = a["bbox"]
@@ -551,7 +531,7 @@ def auto_crop(a: dict, facing: str, head: list | None, aspect: float | None = No
     if cw > 0.95 * W and ch > 0.95 * H:
         return None
     cand = {"x": left / W, "y": top / H, "w": cw / W, "h": ch / H, "angle": 0}
-    # Final anatomy safety gate: NEVER return a crop that drops > 3% of the animal mask or omits the head
+    # Reject crops that drop more than 3% of the subject mask or exclude the head.
     if not choices.safe_crop(a, cand):
         return None
     if hard is not None and _crop_anatomy_coverage(hard, cand) < 0.97:
@@ -562,7 +542,7 @@ def auto_crop(a: dict, facing: str, head: list | None, aspect: float | None = No
     return cand
 
 
-# ------------------------------------------------------------------ helpers & safety rails
+# Helpers & clamping
 
 def _point(v, a: dict, on_subject: bool | None, pad: float = 0.03):
     if not (isinstance(v, (list, tuple)) and len(v) >= 2 and all(isinstance(t, (int, float)) for t in v[:2])):
@@ -724,7 +704,7 @@ def _dominant_subject_hues(a: dict, n: int = 2) -> list:
     return out
 
 
-# ------------------------------------------------------------------ attribute-driven algorithmic engine
+# Attribute-driven local planner
 
 _INTENT_BRIEF = {
     "environmental_portrait": "Environmental portrait — preserve habitat atmosphere, negative space, and organic light harmony between animal and environment.",
@@ -756,7 +736,7 @@ def _attribute_style_brief(attrs: dict, a: dict) -> str:
 
 
 def _algorithmic_plan(a: dict, d: dict, ai_used: bool = False) -> dict:
-    """Zero-sticker, confidence-aware 3D-depth base plan with DECOUPLED bokeh NR vs tonal darkening."""
+    """Build a confidence-weighted local edit plan separating background NR from tonal darkening."""
     b = _base_tone(a)
     g = {k: float(b.get(k, 0)) for k in prompts.EDIT_GLOBAL_KEYS}
     Yd = a["Yd"]
@@ -780,7 +760,7 @@ def _algorithmic_plan(a: dict, d: dict, ai_used: bool = False) -> dict:
     light_right = lx >= cx
 
     head_pt = _point(d.get("head"), a, True, 0.05) or a["head"]
-    # Respect explicit AI no-eye decision! Only use heuristic eye_auto when AI did not run.
+    # Respect an explicit AI no-eye decision; only fall back to eye_auto when AI did not run.
     if ai_used:
         eye_pt = _point(d.get("eye"), a, True, 0.03)
     else:
@@ -794,7 +774,7 @@ def _algorithmic_plan(a: dict, d: dict, ai_used: bool = False) -> dict:
         burn_hi = round(float(np.clip(a.get("subj_y_p35", 30.0) * 1.15, 14.0, 48.0)), 1)
         dim_need = float(np.clip((56.0 - a.get("subj_L90", 50.0)) / 36.0, 0.0, 1.0))
 
-        # 1) ANIMAL MASK: detail, sharpening & colour ONLY (near-zero plain exposure -> ZERO sticker!)
+        # Subject masks: detail, sharpening, and subtle tonal shaping.
         masks += [
             _mk("Animal feather/fur detail", "subject", texture=24, clarity=10, sharpness=38,
                 exposure=0.03, vibrance=8, temp=2 if at["color_temp"] != "cool" else 0),
@@ -818,15 +798,13 @@ def _algorithmic_plan(a: dict, d: dict, ai_used: bool = False) -> dict:
             masks.append(_mk(f"Plumage/coat glow ({int(hue)}°)", "whole", within="subject", hue=hue, hue_width=45,
                              min_sat=0.16, saturation=14, vibrance=8))
 
-        # 1b) CONTACT-AWARE PERCH / SUPPORT MASK: unite the animal with its immediate perch/branch/ground!
+        # Contact-aware perch/support mask.
         if a.get("support_area", 0.0) >= 0.012:
             masks.append(_mk("Perch & support harmony", "support", feather=55,
                              exposure=0.05 if at["tonality"] != "high_key" else 0.0,
                              texture=6, temp=2 if at["color_temp"] != "cool" else 0))
 
-        # 2) DECOUPLED 3D BACKGROUND MASKS:
-        #    a) Bokeh & NR mask (NO exposure -> always stays creamy even if tonal backoff triggers!)
-        #    b) Tonal falloff mask (scaled by depth_confidence so uncertain depth boundaries never halo!)
+        # Background depth masks: separate NR/smoothing from confidence-scaled tonal falloff.
         masks.append(_mk("3D bokeh & NR", "depth_bg", feather=60, texture=-22, clarity=-14, noise=44))
         depth_tonal_ev = round(-0.22 * (0.35 + 0.65 * dconf), 2)
         bg_temp = -3 if (at["habitat"] == "forest_foliage" and a["bg_earth_frac"] < 0.22) else 0
@@ -861,7 +839,7 @@ def _algorithmic_plan(a: dict, d: dict, ai_used: bool = False) -> dict:
                              cx=sp[0], cy=sp[1], rx=sp[2], ry=sp[3], feather=90,
                              exposure=-0.45, highlights=-34, saturation=-12))
 
-    # Directional light ONLY when real directional/top/rim light is detected on the animal
+    # Directional light when real directional/top/rim light is detected on the subject.
     if lf in ("left", "right", "top", "back"):
         warm_l = 8 if at["color_temp"] == "warm" else (4 if at["color_temp"] != "cool" else 0)
         # Skip atmospheric glow & negative dehaze when a dark subject sits against a bright background/sky (avoids haze washout)
@@ -893,7 +871,7 @@ def _algorithmic_plan(a: dict, d: dict, ai_used: bool = False) -> dict:
 
 
 def _apply_orthogonal_attributes(p: dict, a: dict, warmth: str):
-    """Apply INDEPENDENT orthogonal attribute adjustments — each dimension touches ONLY its own sliders!"""
+    """Apply per-dimension attribute adjustments so each axis modifies its own controls."""
     g, Ms, gr = p["global"], p["masks"], p["grade"]
     tc, cal = p["tone_curve"], p["calibration"]
     at = a["attrs"]
@@ -912,7 +890,7 @@ def _apply_orthogonal_attributes(p: dict, a: dict, warmth: str):
     bs = by_name("Burn distant bright spots")
     dl = by_name("Natural directional light")
 
-    # ---- Dimension 1: INTENT & TONALITY (blacks, chiaroscuro falloff, vignette)
+    # Intent and tonality
     intent = at.get("intent", "environmental_portrait")
     if intent == "chiaroscuro" or (at["tonality"] == "low_key" and intent not in ("high_key_minimalism", "graphic_silhouette")):
         strong_drama = intent == "chiaroscuro"
@@ -924,7 +902,7 @@ def _apply_orthogonal_attributes(p: dict, a: dict, warmth: str):
         tc.update(highlights=4, lights=15 if strong_drama else 11,
                   darks=-13 if strong_drama else -9, shadows=-12 if strong_drama else -8,
                   black_crush=20 if strong_drama else 12)
-        # Broad focal-plane canopy light (animal + support share it!) + soft outer corner falloff
+        # Broad focal-plane light shared by subject and perch, plus soft corner falloff.
         Ms.append(_mk("Focal-plane canopy light", "radial", invert=False, cx=scx, cy=scy,
                       rx=float(np.clip((x1 - x0) * 0.90 + 0.14, 0.22, 0.62)),
                       ry=float(np.clip((y1 - y0) * 0.90 + 0.16, 0.24, 0.68)),
@@ -936,7 +914,6 @@ def _apply_orthogonal_attributes(p: dict, a: dict, warmth: str):
                       feather=100, exposure=-0.48 if strong_drama else -0.32,
                       blacks=-12 if strong_drama else -8, highlights=-20, saturation=-6))
         if dt:
-            # Confidence-scaled depth falloff!
             dt.update(exposure=round((-0.40 if strong_drama else -0.28) * (0.30 + 0.70 * dconf), 2),
                       blacks=-10 if strong_drama else -6)
         if bnr:
@@ -969,7 +946,7 @@ def _apply_orthogonal_attributes(p: dict, a: dict, warmth: str):
             dt.update(exposure=round(-0.24 * (0.30 + 0.70 * dconf), 2), blacks=-5)
         p["vignette"] = -14 if intent == "environmental_portrait" else -16
 
-    # ---- Dimension 2: HABITAT (green foliage olive shift vs sky luminance control vs warm earth protection)
+    # Habitat
     hsl_map: dict[str, list[float]] = {}
     if at["habitat"] == "forest_foliage" or a["bg_green_frac"] > 0.08:
         Ms.append(_mk("Olive-emerald forest greens", "whole", within="depth_bg", hue=105, hue_width=85,
@@ -985,7 +962,7 @@ def _apply_orthogonal_attributes(p: dict, a: dict, warmth: str):
                 bs.update(exposure=round(-0.72 * (0.40 + 0.60 * dconf), 2), highlights=-62, whites=-24)
     p["hsl"] = [{"band": k, "hue": v[0], "sat": v[1], "lum": v[2]} for k, v in hsl_map.items()]
 
-    # ---- Dimension 3: COLOUR TEMPERATURE (never forces warm amber onto a cool blue-sky bird!)
+    # Color temperature
     if at["color_temp"] == "cool":
         cal.update(red_hue=2, red_sat=4, green_hue=4, green_sat=0, blue_hue=-6, blue_sat=6, shadow_tint=0)
         gr.update(shadows_hue=205, shadows_amt=5, midtones_hue=40, midtones_amt=0,
@@ -1008,7 +985,7 @@ def _apply_orthogonal_attributes(p: dict, a: dict, warmth: str):
             gr.update(shadows_hue=200, shadows_amt=3, midtones_hue=40, midtones_amt=0,
                       highlights_hue=42, highlights_amt=5, balance=10)
 
-    # ---- Dimension 4: LIGHTING (backlight rim glow vs dappled contrast)
+    # Lighting
     if at["lighting"] == "rim_backlit":
         g["glow"] = max(g.get("glow", 0), 12 if at["color_temp"] == "warm" else 6)
         tc["black_crush"] = min(tc["black_crush"], 10)
@@ -1026,7 +1003,7 @@ def _apply_orthogonal_attributes(p: dict, a: dict, warmth: str):
 
 
 def _apply_style(p: dict, look: str, warmth: str, a: dict | None = None):
-    """Apply an EXPLICIT user-chosen look while respecting depth_confidence & zero-sticker architecture."""
+    """Apply an explicit user-selected look scaled by depth confidence."""
     g, Ms, gr = p["global"], p["masks"], p["grade"]
     tc, cal = p["tone_curve"], p["calibration"]
     a = a or {}
@@ -1090,9 +1067,7 @@ def _apply_style(p: dict, look: str, warmth: str, a: dict | None = None):
 
 
 def _collect_eyes(plan: dict, a: dict, d: dict | None = None, ai_used: bool = False) -> list[list[float]]:
-    """Collect validated visible animal eyes.
-    FIX: If an AI vision model ran and explicitly returned no visible eye (eye=[-1,-1], eyes=[])
-    or a non-animal subject, NEVER override it with the heuristic eye detector!"""
+    """Collect validated visible eye coordinates without overriding an explicit AI no-eye result."""
     src = d if d else plan
     if ai_used and src.get("subject_type") in ("none", "other"):
         return []
@@ -1110,7 +1085,7 @@ def _collect_eyes(plan: dict, a: dict, d: dict | None = None, ai_used: bool = Fa
             break
     if out:
         return out
-    # Only fall back to heuristic eye detection when NO AI vision model ran!
+    # Fall back to heuristic eye detection only when no vision model ran.
     if not ai_used and a.get("eye_auto"):
         return [a["eye_auto"]]
     return []
@@ -1189,8 +1164,7 @@ def plan_to_params(plan: dict, a: dict, d: dict | None = None, ai_used: bool = F
 
 
 def _params_to_plan_view(P: dict, orig_plan: dict) -> dict:
-    """Convert the EXACT post-guard rendered parameters `P` back into the schema-shaped recipe
-    dict so EDITOR_REVIEW always sees the exact settings that rendered Image 2 (never stale!)."""
+    """Reconstruct a schema-shaped recipe from post-guard parameters P for review."""
     out = dict(clean_plan(orig_plan))
     out["global"] = {k: round(float(P.get(k, 0)), 3) for k in prompts.EDIT_GLOBAL_KEYS}
     out["tone_curve"] = {k: round(float(P.get("tone_curve", {}).get(k, 0)), 2) for k in prompts.EDIT_CURVE_KEYS}
@@ -1245,7 +1219,7 @@ def _params_to_plan_view(P: dict, orig_plan: dict) -> dict:
     return out
 
 
-# ------------------------------------------------------------------ 3-ring halo detector & adaptive backoff guard
+# Halo check & quality guard
 
 COLOR_KEYS = ("temp", "tint")
 
@@ -1364,7 +1338,7 @@ _DEPTH_TONAL_KEYS = ("exposure", "blacks", "highlights", "whites", "shadows", "c
 
 
 def _scale_depth_tonal(P: dict, factor: float):
-    """Scale ONLY tonal adjustments on `depth_bg` masks while keeping background NR & bokeh smoothing at 100%!"""
+    """Scale tonal sliders on depth_bg masks while keeping background NR intact."""
     for m in P.get("masks", []):
         if m.get("type") == "depth_bg" or m.get("intersect") == "depth_bg":
             adj = m.get("adj") or {}
@@ -1376,10 +1350,7 @@ def _scale_depth_tonal(P: dict, factor: float):
 def guard(path: str, P: dict, a: dict | None = None, strict: bool = True, warmth: str = "neutral",
           notes: list | None = None, size: int = 640, meter: _Meter | None = None,
           look: str = DEFAULT_LOOK) -> dict:
-    """Zero-sticker, adaptive-halo-backoff quality guard:
-    - NEVER adds more darkening to `depth_bg` when a halo is detected!
-    - Instead, tests stepped `depth_bg` tonal strengths (0.65 -> 0.40 -> 0.25 -> 0.12) while keeping
-      background bokeh/NR untouched, retaining the strongest depth lighting that passes the halo check."""
+    """Verify rendered metrics and back off depth_bg tonal strength when halos appear."""
     P = pipeline.normalize(copy.deepcopy(P))
     notes = notes if notes is not None else []
     base = _base_tone(a) if a else {"temp": 0, "tint": 0}
@@ -1441,8 +1412,7 @@ def guard(path: str, P: dict, a: dict | None = None, strict: bool = True, warmth
                 changed = True
 
             if hd > halo_lim and "depth halo backoff" not in fixed:
-                # Dampen 2D clarity/exposure slightly AND test stepped depth_bg tonal multipliers,
-                # keeping the strongest version that clears halo_lim (never worsening depth halos!).
+                # Dampen subject clarity/exposure and step down depth_bg tonal multipliers until halo clears.
                 for m in subj_ms:
                     if m["adj"].get("clarity", 0) > 8:
                         m["adj"]["clarity"] = round(m["adj"]["clarity"] * 0.72, 1)
@@ -1530,7 +1500,7 @@ def guard(path: str, P: dict, a: dict | None = None, strict: bool = True, warmth
     return P
 
 
-# ------------------------------------------------------------------ spatial visual inputs for the architect
+# Spatial diagnostic sheet
 
 def _subject_crop(path: str, P: dict, a: dict, size: int = 900) -> np.ndarray:
     """A ~1:1 view of the animal + immediate perch/boundary (used both for original architect input & review)."""
@@ -1770,7 +1740,7 @@ def _single(path: str, look: str = "auto", warmth: str = "neutral", engine: str 
             return None, fac, ey, hd
         return auto_crop(a, fac, ey or hd, aspect), fac, ey, hd
 
-    # Compute & attach the proposed final crop BEFORE review so the reviewer sees the ACTUAL exported composition!
+    # Compute the proposed crop before review so the reviewer inspects the actual framing.
     init_crop, init_facing, init_eye, init_head = _compute_crop(d, plan, ai_used)
     init_limbs_cut = bool(d.get("limbs_cut"))
     facing, eye, head = init_facing, init_eye, init_head
@@ -1778,7 +1748,7 @@ def _single(path: str, look: str = "auto", warmth: str = "neutral", engine: str 
 
     if d.get("limbs_cut"):
         P["_keep_frame"] = True
-    # Independent visual Reviewer (can be same as Architect, a different frontier provider, or off!)
+    # Optional independent visual review pass.
     rev_prov, rev_mod = ai.resolve_role("reviewer", reviewer_engine, reviewer_model,
                                         fallback_provider=used if frontier_made else "off",
                                         fallback_model=used_arch_model)
@@ -1824,7 +1794,7 @@ def _single(path: str, look: str = "auto", warmth: str = "neutral", engine: str 
                         notes.append(f"Reviewed & refined by {r_lbl}: " + str(plan2.get("verdict") or "")[:180])
                         merged = {k: v for k, v in plan2.items() if k not in ("verdict", "issues", "keep_unchanged")}
                         plan = {**plan, **merged}
-                        # Sync reviewer's anatomy/composition corrections into `d` so final crop honors them!
+                        # Carry reviewer framing/anatomy updates into `d` for final crop resolution.
                         d = {**d, **{k: merged[k] for k in ("subject", "facing", "eye", "eyes", "head",
                                                             "limbs_cut", "light_quality", "light_from", "background_type")
                                      if k in merged}}
@@ -1875,7 +1845,7 @@ def _single(path: str, look: str = "auto", warmth: str = "neutral", engine: str 
     return {"params": P, "summary": summary}
 
 
-# ------------------------------------------------------------------ strength & refine
+# Strength scaling & critique refinement
 
 GLOBAL_SCALABLE = ["temp", "tint", "exposure", "contrast", "highlights", "shadows", "whites", "blacks", "texture",
                    "clarity", "dehaze", "vibrance", "saturation", "glow", "sharpness"]

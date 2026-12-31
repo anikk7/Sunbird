@@ -1,4 +1,4 @@
-"""Kestrel HTTP API + static UI."""
+"""Sunbird HTTP API and static UI."""
 from __future__ import annotations
 
 import threading
@@ -17,7 +17,7 @@ from . import ai, autoedit, cull, depth as D, importer, masks as M, photoio, pip
 from . import scenes
 from .config import ALL_EXT, CAMERAS, SUBJECTS, CACHE_DIR, WEB_DIR, load_settings, save_settings
 
-app = FastAPI(title="Kestrel")
+app = FastAPI(title="Sunbird")
 app.add_middleware(TrustedHostMiddleware, allowed_hosts=["localhost", "127.0.0.1", "testserver"])
 
 
@@ -26,7 +26,7 @@ async def local_only(request: Request, call_next):
     origin = request.headers.get("origin")
     if ((origin and origin != f"{request.url.scheme}://{request.url.netloc}")
             or request.headers.get("sec-fetch-site") == "cross-site"):
-        return Response("Open Kestrel directly on this computer.", status_code=403)
+        return Response("Open Sunbird directly on this computer.", status_code=403)
     response = await call_next(request)
     response.headers["Content-Security-Policy"] = (
         "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; "
@@ -44,16 +44,16 @@ def _subject(body):
 
 @app.on_event("startup")
 def _move_legacy_edit_files():
-    """Older versions saved DSC_xxxx.NEF.kestrel.json next to each photo; move them into ~/.kestrel/edits."""
+    """Move legacy per-photo sidecars into ~/.sunbird/edits."""
     import threading
 
     def run():
         try:
             n = photoio.migrate_folder(load_settings()["library_root"])
             if n:
-                print(f"Kestrel: moved {n} edit files out of the photo folders into ~/.kestrel/edits")
+                print(f"Sunbird: moved {n} edit files into ~/.sunbird/edits")
         except Exception as ex:
-            print("Kestrel: edit-file migration skipped:", ex)
+            print("Sunbird: edit-file migration skipped:", ex)
 
     threading.Thread(target=run, daemon=True).start()
 app.mount("/static", StaticFiles(directory=str(WEB_DIR)), name="static")
@@ -79,7 +79,7 @@ def index():
     return Response(html, media_type="text/html", headers={"Cache-Control": "no-store"})
 
 
-# ------------------------------------------------------------------ settings / status
+# Settings & status
 
 @app.get("/api/status")
 def status():
@@ -103,7 +103,7 @@ async def ai_test(body: dict = Body(default={})):
     return await run_in_threadpool(ai.test_provider, prov, mod)
 
 
-# ------------------------------------------------------------------ import / cull
+# Import & cull
 
 @app.get("/api/sources")
 def sources():
@@ -116,7 +116,7 @@ async def pick_folder(body: dict = Body(default={})):
     import subprocess
     kind = body.get("kind") or "source"
     prompt = (
-        "Choose your Kestrel library folder"
+        "Choose your Sunbird library folder"
         if kind == "library"
         else "Choose a folder of photos to import"
     )
@@ -326,7 +326,7 @@ def do_import(body: dict = Body(...)):
     return {"job": job["id"]}
 
 
-# ------------------------------------------------------------------ library
+# Library
 
 @app.get("/api/folders")
 def folders(root: str | None = None):
@@ -339,7 +339,7 @@ async def folder(path: str):
     return {"items": await run_in_threadpool(importer.list_folder, path)}
 
 
-# ------------------------------------------------------------------ develop
+# Develop
 
 @app.get("/api/edit")
 async def edit_load(path: str):
@@ -590,7 +590,7 @@ def batch_autoedit(body: dict = Body(...)):
     def fn(item):
         p, mode, sc = item["path"], item["mode"], item["sc"]
         if mode == "export_only" and sc is not None:
-            # AI edit was already saved before interruption — export directly without spending AI calls!
+            # Edit already saved before interruption; export directly.
             P = pipeline.normalize(sc.get("params"))
             out_path = _export_photo(p, P, quality=exp_q, long_edge=exp_le, subfolder=exp_sub)
             summary = dict(sc.get("auto") or {})
@@ -609,7 +609,7 @@ def batch_autoedit(body: dict = Body(...)):
         used_eng = r["summary"].get("engine")
         if arch_prov in ai.FRONTIER_PROVIDERS and used_eng not in ai.FRONTIER_PROVIDERS:
             raise RuntimeError(f"{Path(p).name}: AI providers unavailable ({r['summary'].get('ai_error')}); edit not saved")
-        # Save sidecar BEFORE export so even if export is interrupted, the AI edit is never lost
+        # Persist sidecar before export so an interrupted export keeps the edit.
         versions.generated(p,r,item["key"])
         if auto_export:
             out_path = _export_photo(p, r["params"], quality=exp_q, long_edge=exp_le, subfolder=exp_sub)

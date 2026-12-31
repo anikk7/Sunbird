@@ -285,27 +285,20 @@ def _calibration(x, cal):
     st = float(cal.get("shadow_tint", 0) or 0) / 100.0
     if not any(abs(v) > 1e-4 for v in (rh, rs, gh, gs, bh, bs, st)):
         return x
-    # Build a luminance-preserving chromaticity matrix where each row sums to 1 (greys stay neutral!)
-    # Red primary hue+: warmer/orange (+G, -B); hue-: magenta (-G, +B)
-    # Green primary hue+: emerald/teal (-R, +B); hue-: yellow-olive (+R, -B)
-    # Blue primary hue-: teal/cyan (+G, -R) — classic cinema/wildlife look; hue+: violet (+R, -G)
+    # Row-normalized primary matrix so neutral greys remain invariant.
     M = np.eye(3, dtype=np.float32)
-    # Hue rotations along primary axes (column vectors = transformed primaries)
     M[:, 0] += np.array([-0.14 * rh,  0.22 * rh, -0.08 * rh], dtype=np.float32)
     M[:, 1] += np.array([-0.24 * gh,  0.04 * gh,  0.20 * gh], dtype=np.float32)
     M[:, 2] += np.array([ 0.22 * bh, -0.26 * bh,  0.04 * bh], dtype=np.float32)
-    # Primary saturation boosts (pull primary away from grey = [1/3,1/3,1/3] along its own column)
     for idx, sat in ((0, rs), (1, gs), (2, bs)):
         if abs(sat) > 1e-4:
             k = 0.45 * sat
             v = np.array([-0.5, -0.5, -0.5], dtype=np.float32)
             v[idx] = 1.0
             M[:, idx] += k * v
-    # Re-normalize each row to sum to 1.0 so neutral greys (R=G=B) are 100% preserved
     M = M / np.maximum(M.sum(axis=1, keepdims=True), 1e-4)
     out = np.tensordot(x, M.T, axes=1).astype(np.float32)
     if abs(st) > 1e-4:
-        # Shadow tint (green/magenta balance in deep linear shadows)
         Y = np.maximum(tone.luma(out), 1e-6)
         w = (1.0 - tone.smoothstep(0.01, 0.14, Y)) * tone.smoothstep(0.0005, 0.008, Y)
         out[..., 1] *= (1.0 - 0.18 * st * w)
@@ -313,8 +306,7 @@ def _calibration(x, cal):
 
 
 def _tone_curve(y, tc):
-    """Parametric display-space S-curve + velvety black-point anchor (Lightroom Tone Curve).
-    Preserves hue/chroma cleanly by applying luminance gain + gentle filmic contrast."""
+    """Parametric display-space tone curve with luminance-preserving chroma scaling."""
     if not tc:
         return y
     hi = float(tc.get("highlights", 0) or 0) / 100.0
@@ -413,8 +405,7 @@ def _grade(y, g):
     Y = np.clip(tone.luma(y), 0, 1)
     b = g.get("balance", 0) / 100.0
     piv = 0.5 - b * 0.3
-    # CRITICAL: roll shadow tint cleanly to 0 near pure black (Y < 0.11) so deep blacks stay
-    # rich velvety black instead of lifting into milky teal/blue fog!
+    # Keep shadow tint off near black (Y < 0.12) so deep shadows stay neutral.
     black_protect = tone.smoothstep(0.015, 0.12, Y)
     white_protect = 1.0 - tone.smoothstep(0.92, 1.0, Y)
     ws = (np.clip(1 - Y / piv, 0, 1) ** 1.5) * black_protect
@@ -428,19 +419,17 @@ def _grade(y, g):
 
 
 def _glow(y, amt):
-    """Cinema-grade dual-scale highlight halation / Orton atmospheric glow.
-    Works globally or locally via directional light masks."""
+    """Dual-scale highlight halation glow, applied globally or through masks."""
     if not _nz(amt):
         return y
     H, W = y.shape[:2]
     long = max(H, W)
     Y = tone.luma(y)
-    # Tight highlight halation + wide atmospheric canopy bloom
     hi = y * tone.smoothstep(0.28, 0.90, Y)[..., None]
     bl_tight = tone.blur_fast(hi, 0.012 * long)
     bl_wide = tone.blur_fast(hi, 0.040 * long)
     bl = 0.45 * bl_tight + 0.55 * bl_wide
-    # Protect dark subjects/silhouettes so bright background bloom never bleeds milky grey fog over dark plumage
+    # Keep bright-background bloom from fogging adjacent dark subjects.
     dark_protect = tone.smoothstep(0.08, 0.34, Y)[..., None]
     k = np.clip(_px(amt) / 100.0, 0, 1.5) * 0.72
     return 1 - (1 - y) * (1 - np.clip(bl * k * dark_protect, 0, 1))
@@ -484,7 +473,7 @@ def _sharpen(y, amt, det, scale):
     r = float(det.get("radius", 1.0)) * max(scale, 0.35)
     Y = tone.luma(y)
     detail = Y - tone.gauss(Y, max(0.5, r))
-    # Suppress sharpening in deep noisy shadows & specular white rims (halo-free crisp feathers)
+    # Dampen sharpening in deep shadows and specular highlights.
     lum_gate = tone.smoothstep(0.04, 0.14, Y) * (1.0 - 0.65 * tone.smoothstep(0.88, 0.98, Y))
     k = np.maximum(amt, 0) / 100.0 * 1.45 * min(1.0, scale * 1.5 + 0.25) * lum_gate
     msk = det.get("masking", 0)
@@ -493,12 +482,11 @@ def _sharpen(y, amt, det, scale):
         g = cv2.magnitude(cv2.Sobel(Yb, cv2.CV_32F, 1, 0), cv2.Sobel(Yb, cv2.CV_32F, 0, 1))
         t = msk / 100.0 * 0.25
         k = k * tone.smoothstep(t * 0.5, t * 1.5 + 1e-3, g)
-    # Soft-clamp detail impulse so high-contrast edges never form white crunchy halos
     imp = np.tanh(detail * 8.0) / 8.0
     return y + (np.clip(k, 0, 4) * imp)[..., None]
 
 
-# ------------------------------------------------------------------ main entry
+# Main render entry
 
 def render(lin: np.ndarray, P: dict, ctx: Ctx, apply_crop: bool = True) -> np.ndarray:
     """Return a float32 display-referred RGB image in [0,1]."""

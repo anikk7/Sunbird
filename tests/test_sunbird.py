@@ -16,7 +16,7 @@ from fastapi.testclient import TestClient
 _home = tempfile.TemporaryDirectory()
 old_home = os.environ.get("HOME")
 os.environ["HOME"] = _home.name
-from kestrel import (
+from sunbird import (
     autoedit,
     choices,
     cull,
@@ -248,7 +248,7 @@ class Workspace(unittest.TestCase):
             server._exported_path(self.path, dest=self.temp.name)
 
     def test_first_launch(self):
-        from kestrel import config
+        from sunbird import config
 
         with (
             patch.object(config, "SETTINGS_FILE", Path(self.temp.name) / "settings.json"),

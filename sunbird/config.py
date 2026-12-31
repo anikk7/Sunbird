@@ -1,4 +1,4 @@
-"""Paths and persisted settings for Kestrel."""
+"""Paths and persisted settings for Sunbird."""
 from __future__ import annotations
 
 import json
@@ -8,7 +8,7 @@ from pathlib import Path
 APP_DIR = Path(__file__).resolve().parent.parent
 WEB_DIR = APP_DIR / "web"
 MODELS_DIR = APP_DIR / "models"
-DATA_DIR = Path.home() / ".kestrel"
+DATA_DIR = Path.home() / ".sunbird"
 CACHE_DIR = DATA_DIR / "cache"
 SETTINGS_FILE = DATA_DIR / "settings.json"
 EDITS_DIR = DATA_DIR / "edits"       # per-photo edit files, kept out of the photo folders
@@ -28,13 +28,13 @@ CAMERAS = {
 }
 SUBJECTS = ("auto", "bird", "animal", "portrait", "landscape")
 
-SIDECAR_SUFFIX = ".kestrel.json"   # legacy: edit files used to sit next to the photo
+SIDECAR_SUFFIX = ".sunbird.json"   # legacy sidecar suffix next to photos
 
 DEFAULT_SETTINGS = {
     "onboarded": False,
     "camera": "all",
     "subject_mode": "auto",
-    "library_root": str(Path.home() / "Pictures" / "Kestrel"),
+    "library_root": str(Path.home() / "Pictures" / "Sunbird"),
     "folder_template": "{year}/{date} {event}",
     # Legacy default engine (kept for backwards compatibility)
     "ai_engine": "off",            # auto | claude | codex | gemini | gemma | off

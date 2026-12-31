@@ -144,7 +144,7 @@ def fast_local_laplacian_tone(
     refs = np.linspace(lo, hi, n_samples, dtype=np.float32)
     step = float(refs[1] - refs[0]) + 1e-6
 
-    # Pre-build per-level clarity & texture weight pyramids (supports both scalar and per-pixel maps!)
+    # Build per-level clarity and texture pyramids (scalar or 2D maps).
     def _map_pyr(m):
         if isinstance(m, np.ndarray):
             return _gauss_pyr(m.astype(np.float32), L_n)
@@ -153,11 +153,8 @@ def fast_local_laplacian_tone(
     cl_p = _map_pyr(clarity_map)
     tx_p = _map_pyr(texture_map)
 
-    # Precompute remapped base & detail Laplacian pyramids for each reference intensity g_k
-    # Base remapping applies tone_fn across strong edges while preserving fine local detail inside edges
     out_lp = [np.zeros_like(g, dtype=np.float32) for g in gp]
 
-    # Precompute interpolation indices & fractional weights at every pyramid level
     idx_list = []
     frac_list = []
     for g in gp:
@@ -166,20 +163,15 @@ def fast_local_laplacian_tone(
         idx_list.append(idx)
         frac_list.append((t - idx).astype(np.float32))
 
-    # For each reference level k, compute remapped image R_k and accumulate its weighted contribution
-    # into the output Laplacian pyramid wherever pixels fall near refs[k].
     inv_2s2 = np.float32(-0.5 / (sigma_r * sigma_r))
-    # Evaluate global/spatial tone remapping: tone_fn(x, shape=None) supports both scalar and 2D per-pixel maps
     Ts = tone_fn(s, None).astype(np.float32)
 
     for k in range(n_samples):
         gk = float(refs[k])
         Tgk = tone_fn(gk, None)
         diff = s - gk
-        # Smooth edge-stopping weight: 1 for details on the same side of an edge, 0 across strong edges
         w_in = np.exp((diff * diff) * inv_2s2).astype(np.float32)
-        # Edge-preserving remapping: inside the edge keep crisp unflattened contrast around T(gk);
-        # outside the edge smoothly transition to T(s) so large edges never overshoot or halo!
+        # Preserve local contrast within an edge; transition to Ts across strong edges.
         Rk = w_in * (Tgk + diff) + (1.0 - w_in) * Ts
         lp_k = _lap_pyr(Rk, L_n)
         for lvl in range(L_n - 1):
@@ -191,17 +183,13 @@ def fast_local_laplacian_tone(
             if wk.any():
                 out_lp[lvl] += wk * lp_k[lvl]
 
-    # Coarsest residual uses the smooth tonal curve directly (at coarse resolution)
     out_lp[-1] = tone_fn(gp[-1], gp[-1].shape).astype(np.float32)
 
-    # Apply halo-free multi-scale Texture (finest 2 bands) and Clarity (mid 2 bands)
-    # Soft tanh clamping prevents strong silhouette edges from ever forming crunchy white/black rings!
+    # Multi-scale texture (levels 0..1) and clarity (levels 2..3), damped at large edges.
     for lvl in range(L_n - 1):
         band = out_lp[lvl]
-        # Texture targets fine feather/fur scales (levels 0..1); Clarity targets mid-structure (levels 2..3)
         if lvl <= 1:
             t_amt = tx_p[lvl] / 100.0 * (0.95 if lvl == 0 else 0.55)
-            # Suppress texture boost on extreme edge jumps (|band| > 0.6 stops)
             edge_safe = np.exp(-((band / 0.55) ** 2)).astype(np.float32)
             out_lp[lvl] = band * np.maximum(0.0, 1.0 + t_amt * (0.35 + 0.65 * edge_safe))
         else:

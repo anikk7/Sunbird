@@ -1,15 +1,4 @@
-"""Class-agnostic two-pass subject segmentation (IS-Net, ONNX on CoreML/CPU).
-
-Multi-candidate two-pass architecture (prevents losing small birds or chopping off long tails/beaks):
-  - Candidate A (Pass 1): full-frame 1024px exposure-normalized IS-Net matte.
-  - Candidate B (Pass 2): zoomed high-res crop centred on Pass 1's strongest SMOOTHED
-    PROBABILITY PEAK (the dense body of the bird, not thin branch extremities!).
-  - Agreement & Anatomy Preservation Gate:
-      * Verifies Pass 2 retains Pass 1's peak animal core.
-      * Never runs destructive morphological erosion that chops off slender beaks or hornbill tails.
-      * Preserves compact secondary subjects outside the Pass 2 crop (multi-animal scenes)
-        while discarding sprawling thin branch contamination.
-"""
+"""Two-pass subject segmentation using IS-Net (ONNX on CoreML/CPU)."""
 from __future__ import annotations
 
 import hashlib
@@ -134,11 +123,10 @@ def _peak_centered_crop_box(m1: np.ndarray, rgb_hires: np.ndarray) -> tuple[tupl
     if area < 0.0015:
         return _focus_peak_box(photoio.fit(rgb_hires, 1024)), False, np.zeros((h, w), bool)
     if area > 0.28:
-        # Large subject: Pass 1 already has ample resolution (and preserves full wings/tails!)
+        # Large subject; first pass already has sufficient resolution.
         return None, False, hard
 
-    # Smooth probability density at ~2% of image size: compact animal bodies peak strongly,
-    # thin twigs/branches drop drastically!
+    # Smooth probability density so compact bodies peak higher than thin branches.
     sig = max(4.0, 0.022 * max(h, w))
     prob_smooth = tone.blur_fast((m1 ** 1.5).astype(np.float32), sig)
     peak_val = float(prob_smooth.max())
@@ -170,12 +158,11 @@ def _peak_centered_crop_box(m1: np.ndarray, rgb_hires: np.ndarray) -> tuple[tupl
     bw, bh = (x1 - x0) / w, (y1 - y0) / h
     fill = float(main_comp[y0:y1, x0:x1].mean())
 
-    # Detect sprawling thin-branch contamination vs a normal bird (even a long-tailed hornbill!)
-    # A long horizontal branch spanning >42% width with tiny fill (<0.18) and thin width away from peak
+    # Distinguish sprawling branch contamination from a compact subject.
     branch_contaminated = bool((bw > 0.42 or bh > 0.42) and fill < 0.18 and area < 0.10)
 
     if branch_contaminated:
-        # Zoom tightly around the dense probability peak (the bird's body, leaving the long twig outside!)
+        # Zoom around the dense peak so the surrounding perch falls outside the crop.
         pys, pxs = np.nonzero(peak_core)
         pbw = max(0.05, (pxs.max() - pxs.min() + 1) / w)
         pbh = max(0.05, (pys.max() - pys.min() + 1) / h)
@@ -183,7 +170,7 @@ def _peak_centered_crop_box(m1: np.ndarray, rgb_hires: np.ndarray) -> tuple[tupl
         span_x = float(np.clip(pbw * 3.0, 0.22, 0.48))
         span_y = float(np.clip(pbh * 3.0, 0.22, 0.52))
     else:
-        # Include the ENTIRE main component (preserving long tails, beaks, wings!) centred generously
+        # Frame the full connected component with margin for tails and wings.
         cx, cy = (x0 + x1) / (2.0 * w), (y0 + y1) / (2.0 * h)
         span_x = float(np.clip(bw * 2.2, 0.24, 0.72))
         span_y = float(np.clip(bh * 2.2, 0.24, 0.76))
@@ -206,11 +193,9 @@ def _peak_centered_crop_box(m1: np.ndarray, rgb_hires: np.ndarray) -> tuple[tupl
 
 
 def _preserve_connected_anatomy(m2_full: np.ndarray, m1: np.ndarray, branch_contaminated: bool) -> np.ndarray:
-    """Protect high-confidence slender appendages (hornbill tail, long beak, legs) from Pass 1
-    that are directly connected to Pass 2's animal body, while NEVER re-importing thin branches."""
+    """Keep high-confidence pass-1 appendages connected to the pass-2 core without importing branches."""
     if branch_contaminated:
         return m2_full
-    # High-confidence Pass 1 pixels (>0.88) that sit within the same connected component as Pass 2's core
     union_hi = (m2_full > 0.45) | (m1 > 0.88)
     n, lab, st, _ = cv2.connectedComponentsWithStats(union_hi.astype(np.uint8), 8)
     if n <= 1:
@@ -253,7 +238,7 @@ def _keep_secondary_animals(m_out: np.ndarray, m1: np.ndarray, crop_box: tuple[f
         bw = st[lbl, cv2.CC_STAT_WIDTH] / w
         bh = st[lbl, cv2.CC_STAT_HEIGHT] / h
         fill = area / max(1, st[lbl, cv2.CC_STAT_WIDTH] * st[lbl, cv2.CC_STAT_HEIGHT])
-        # Only preserve compact animal-like secondary components (skip sprawling thin branches!)
+        # Keep compact secondary subjects while ignoring thin branch extensions.
         if fill >= 0.25 and bw < 0.45 and bh < 0.55:
             comp = lab == lbl
             m_out = np.where(comp, np.maximum(m_out, m1), m_out)
@@ -284,19 +269,17 @@ def predict(rgb_u8: np.ndarray, rgb_hires: np.ndarray | None = None) -> np.ndarr
                 full_m2 = np.zeros((h, w), np.float32)
                 full_m2[my0:my0 + th, mx0:mx0 + tw] = m2_resized
 
-                # CRITICAL AGREEMENT GATE: verify Pass 2 actually retains Pass 1's strongest animal peak!
-                # Protect the original subject if the zoom pass shifts onto a branch.
+                # Verify pass 2 retains the pass-1 subject peak before replacing m1.
                 if peak_core.sum() >= 25:
                     peak_retention = float((full_m2[peak_core] > 0.35).mean())
                 else:
-                    peak_retention = 1.0  # Pass 1 was blank (tiny-bird rescue mode)
+                    peak_retention = 1.0
 
                 if peak_retention >= 0.45:
                     m2_safe = _preserve_connected_anatomy(full_m2, m1, branch_contaminated)
                     if not branch_contaminated:
                         m2_safe = _keep_secondary_animals(m2_safe, m1, box)
                     m = m2_safe
-                # Else: Pass 2 disagreed with Pass 1's animal peak -> keep Pass 1 safely!
 
     inp = _normalize_for_seg(rgb_u8)
     guide = cv2.cvtColor(inp, cv2.COLOR_RGB2GRAY).astype(np.float32) / 255.0

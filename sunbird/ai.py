@@ -1,15 +1,4 @@
-"""Multi-provider vision-language helpers:
-  - Claude Code CLI (`claude -p`)
-  - OpenAI GPT via Codex CLI (`codex exec -i ... --output-schema ...`)
-  - Google Gemini 4 Neon via Antigravity CLI (`agy -p`) or direct Gemini REST API (x-goog-api-key header)
-  - Local Ollama (`gemma4`, `qwen3.8`, etc.)
-
-Safety guarantees:
-  - Mandatory schema validation across EVERY provider (malformed or error envelopes are always rejected).
-  - Strict (provider, model) atomic pairing (never passes a Claude/Gemini model to Codex or vice versa).
-  - Strict `off` enforcement (never silently calls cloud AI when a role is set to `off`).
-  - Real visual image-perception test in `test_provider()`.
-"""
+"""Vision-language provider adapters (Claude Code, Codex, Antigravity/Gemini, and local Ollama)."""
 from __future__ import annotations
 
 import base64
@@ -72,7 +61,7 @@ def _save_limits():
 _load_limits()
 
 
-# ------------------------------------------------------------------ binary discovery
+# Binary discovery
 
 def claude_bin() -> str | None:
     p = shutil.which("claude")
@@ -132,7 +121,7 @@ def provider_installed(provider: str) -> bool:
     return False
 
 
-# ------------------------------------------------------------------ model catalogs & strict pairing
+# Model catalogs & provider pairing
 
 def _codex_models() -> list[str]:
     cache = Path.home() / ".codex" / "models_cache.json"
@@ -197,8 +186,7 @@ def default_model(provider: str) -> str:
 
 
 def valid_model_for_provider(provider: str, model: str | None) -> bool:
-    """Validate that `model` actually belongs to `provider` (prevents cross-provider leaks like
-    passing Claude's `opus` or Gemini's `gemini-4-neon-high` to Codex!)."""
+    """Check that `model` matches `provider` so cross-provider slugs are not passed through."""
     m = (model or "").strip().lower()
     if not m:
         return True
@@ -223,15 +211,11 @@ def sanitize_model(provider: str, model: str | None) -> str:
 
 def resolve_role(role: str, provider_override: str | None = None, model_override: str | None = None,
                  fallback_provider: str | None = None, fallback_model: str | None = None) -> tuple[str, str]:
-    """Resolve (provider, exact_model) atomically as one validated pair for ('architect', 'reviewer', 'judge').
-    - Never pairs a stale model from another provider.
-    - When reviewer == 'same', inherits (fallback_provider, fallback_model) cleanly.
-    - Never overrides 'off' into 'auto'."""
+    """Resolve (provider, model) as a validated pair for architect, reviewer, or judge."""
     s = load_settings()
     if role == "architect":
         saved_p = s.get("architect_provider") or s.get("ai_engine") or "auto"
         prov = provider_override if provider_override is not None else saved_p
-        # Only inherit saved architect_model when provider matches saved_p (and model_override wasn't passed!)
         if model_override is not None:
             raw_mod = model_override
         elif prov == saved_p:
@@ -271,7 +255,7 @@ def resolve_role(role: str, provider_override: str | None = None, model_override
     return prov, sanitize_model(prov, raw_mod)
 
 
-# ------------------------------------------------------------------ image & strict schema validation
+# Image encoding & schema validation
 
 def _save(img: np.ndarray, max_side=1024) -> Path:
     h, w = img.shape[:2]
@@ -482,7 +466,7 @@ def _sanitize_secrets(msg: str) -> str:
     return re.sub(r"key=[A-Za-z0-9_\-]+", "key=***", msg)
 
 
-# ------------------------------------------------------------------ session-limit detection, reset parsing & failover
+# Session limits & failover
 
 _LIMIT_PATTERNS = (
     r"rate[\s_-]*limit",
@@ -698,8 +682,7 @@ def clear_limit(provider: str):
 
 
 def limit_info(provider: str, now: float | None = None) -> dict | None:
-    """Return active limit info for `provider`, or None if available.
-    Automatically clears expired limits when `now >= reset_at` so Kestrel switches back immediately!"""
+    """Return active rate-limit metadata for `provider`, clearing expired entries."""
     now_ts = time.time() if now is None else float(now)
     with _limits_lock:
         info = _limits.get(provider)
@@ -726,8 +709,7 @@ def earliest_limit_reset(providers: tuple[str, ...] = FRONTIER_PROVIDERS, now: f
 
 
 def frontier_failover_order(preferred: str, now: float | None = None) -> tuple[list[str], list[str]]:
-    """Build ordered list of installed, non-limited frontier providers with `preferred` first
-    (automatically switching back to `preferred` as soon as its reset_at has passed!)."""
+    """Return installed, non-limited providers with `preferred` first once any limit expires."""
     notes: list[str] = []
     pref = preferred if preferred in FRONTIER_PROVIDERS else FRONTIER_PROVIDERS[0]
     base_order = [pref] + [p for p in FRONTIER_PROVIDERS if p != pref]
@@ -777,7 +759,7 @@ def any_frontier_ready(preferred: str | None = None) -> tuple[bool, str | None, 
     return False, None, last_err or "No AI provider available"
 
 
-# ------------------------------------------------------------------ error helpers & pre-flight
+# Error formatting
 
 LOGIN_HELP = "Claude Code is logged out. Open Terminal, run  claude  and type  /login  , then try again."
 CODEX_HELP = "Codex CLI is not authenticated. Open Terminal and sign in via ChatGPT / codex login."
@@ -864,7 +846,7 @@ def _snippet(raw: str, limit: int = 160) -> str:
     return (s[:limit] + "…") if len(s) > limit else s
 
 
-# ------------------------------------------------------------------ provider backends
+# Provider backends
 
 def ask_claude(prompt: str, images: list[np.ndarray], timeout=240, schema: dict | None = None,
                model: str | None = None) -> dict:
@@ -973,7 +955,7 @@ def _gemini_api_model_and_thinking(cli_model: str) -> tuple[str, dict | None]:
 
 
 def _ask_gemini_rest(prompt: str, images: list[np.ndarray], model: str, schema: dict | None, timeout: int) -> dict:
-    """Direct Gemini REST API fallback using x-goog-api-key header (NEVER puts API key in URL!)."""
+    """Gemini REST API fallback using the x-goog-api-key header."""
     key = gemini_api_key()
     if not key:
         raise RuntimeError("No GEMINI_API_KEY")
@@ -1010,8 +992,7 @@ def _ask_gemini_rest(prompt: str, images: list[np.ndarray], model: str, schema: 
 
 def ask_gemini(prompt: str, images: list[np.ndarray], timeout=240, schema: dict | None = None,
                model: str | None = None) -> dict:
-    """Google Gemini (including Gemini 4 Neon) via Antigravity CLI (`agy -p`) with strict
-    status/exit-code validation and sandboxed permissions (no --dangerously-skip-permissions)."""
+    """Run Gemini via the Antigravity CLI (`agy -p`) in sandboxed plan mode, with REST fallback."""
     mod = sanitize_model("gemini", model) or default_model("gemini")
     exe = agy_bin()
     if exe:
@@ -1034,8 +1015,7 @@ def ask_gemini(prompt: str, images: list[np.ndarray], timeout=240, schema: dict 
         if out is None and raw.strip():
             out = extract_json(raw)
 
-        # STRICT ERROR DETECTION: check exit code, Antigravity `status` field (SUCCESS/ERROR/CANCELED/INTERRUPTED),
-        # and `is_error` BEFORE ever attempting to extract a recipe!
+        # Check exit code and envelope status before parsing payload fields.
         failed = (r.returncode != 0)
         err_txt = ""
         if isinstance(out, dict):
@@ -1071,7 +1051,7 @@ def ask_gemini(prompt: str, images: list[np.ndarray], timeout=240, schema: dict 
                 _state["gemini"].update(ok=False, error=msg, checked=time.time())
             raise RuntimeError(msg)
 
-        # Extract strictly from the payload fields of a SUCCESS envelope (never treat raw envelope as recipe)
+        # Extract payload fields from a successful CLI envelope.
         res = _extract_envelope_payload(out, schema) if isinstance(out, dict) else extract_json(raw, schema=schema)
         if res is None and raw.strip():
             res = extract_json(raw, schema=schema)
@@ -1230,7 +1210,7 @@ def ask(prompt: str, images: list[np.ndarray], engine: str | None = None,
     return None, "none", "; ".join(errors) or "no AI engine available"
 
 
-# ------------------------------------------------------------------ status & real visual test
+# Status & connection test
 
 def status() -> dict:
     s = load_settings()

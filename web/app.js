@@ -1,4 +1,4 @@
-/* Kestrel — UI */
+/* Sunbird UI */
 'use strict';
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
@@ -45,7 +45,7 @@ const S = {
          autoBase: null, summary: null, hist: [], hi: -1, look: 'auto', warmth: 'neutral', split: 0.5, exif: {} },
 };
 
-/* ============================================================ role/model helpers & status */
+/* Role & model selectors */
 function fillDatalist(id, models) {
   const dl = $('#' + id); if (!dl) return;
   dl.innerHTML = '';
@@ -286,7 +286,7 @@ $$('#settings button[data-test]').forEach(btn => {
   };
 });
 
-/* ============================================================ tabs */
+/* Navigation tabs */
 function showView(v) {
   $$('.tabs button').forEach(b => b.classList.toggle('on', b.dataset.view === v));
   $$('.view').forEach(s => s.classList.toggle('hidden', s.id !== 'view-' + v));
@@ -295,7 +295,7 @@ function showView(v) {
 }
 $$('.tabs button').forEach(b => b.onclick = () => showView(b.dataset.view));
 
-/* ============================================================ IMPORT */
+/* Import & cull */
 async function loadSources() {
   const r = await api('/api/sources');
   const box = $('#src-cards'); box.innerHTML = '';
@@ -455,7 +455,7 @@ function importTile(it) {
 }
 /* picks & analysis survive a reload / app update: saved per card folder in localStorage */
 let hoverId = null;
-const CULL_KEY = 'kestrel.cull';
+const CULL_KEY = 'sunbird.cull';
 function compactAn(an) {
   const o = {};
   for (const [k, v] of Object.entries(an || {})) {
@@ -472,7 +472,7 @@ function saveCull() {
     try {
       localStorage.setItem(CULL_KEY, JSON.stringify({ v: 3, root: S.imp.root, sel: [...S.imp.sel], an: compactAn(S.imp.an),
         analyzed: !!S.imp.analyzed, dateFrom: S.imp.dateFrom, dateTo: S.imp.dateTo, saved_at: Date.now() }));
-    } catch (e) { console.warn('[kestrel] could not save cull state', e); }
+    } catch (e) { console.warn('[sunbird] could not save cull state', e); }
   }, 300);
 }
 function restoreCull() {
@@ -611,7 +611,7 @@ $('#btn-import').onclick = async () => {
   toast(`Imported ${copied} photos`, 6000, dest ? { label: 'Open in Library →', fn: () => { showView('library'); openFolder(dest); } } : null);
 };
 
-/* ============================================================ LOUPE */
+/* Loupe */
 let lpId = null;
 function openLoupe(id) {
   lpId = id; const it = S.imp.byId[id]; const a = S.imp.an[id];
@@ -651,7 +651,7 @@ function loupeStep(d) {
   const n = vis[clamp(i + d, 0, vis.length - 1)]; if (n) openLoupe(n.id);
 }
 
-/* ============================================================ LIBRARY */
+/* Library */
 async function loadFolders() {
   const r = await api('/api/folders');
   S.lib.loaded = true;
@@ -785,7 +785,7 @@ async function exportPaths(paths, msgEl, progEl) {
 }
 $('#btn-export').onclick = () => exportPaths([...S.lib.sel], $('#x-msg'), $('#x-prog'));
 
-/* ============================================================ DEVELOP: sliders */
+/* Develop: sliders */
 function getP(o, path) { return path.split('.').reduce((a, k) => (a == null ? a : a[k]), o); }
 function setP(o, path, v) {
   const ks = path.split('.'); let a = o;
@@ -913,7 +913,7 @@ function rebuildPanels() {
 }
 function refreshAll() { refreshers.forEach(f => f()); }
 
-/* ============================================================ DEVELOP: open / save / history */
+/* Develop: open, save & history */
 function wildlifeOptions(prefix) {
   return { subject_mode: $('#' + prefix + '-subject').value, detect: $('#' + prefix + '-detect').checked, personalize: $('#' + prefix + '-taste').checked,
     compare: $('#' + prefix + '-compare').checked };
@@ -1009,7 +1009,7 @@ function buildFilm() {
   $('.f.on', f)?.scrollIntoView({ block: 'nearest', inline: 'center' });
 }
 
-/* ============================================================ DEVELOP: render */
+/* Develop: render */
 const R = { inflight: false, pending: null, url: null, beforeUrl: null };
 function viewCrop() { return S.dev.tool !== 'crop' && !selMask(); }
 function fullSize() { const st = $('#stage').getBoundingClientRect(); return Math.round(clamp(Math.max(st.width, st.height * 1.5) * (window.devicePixelRatio || 1), 1000, 2600)); }
@@ -1077,7 +1077,7 @@ function drawHist(img) {
 }
 window.addEventListener('resize', debounce(() => { if (S.dev.path) { scheduleRender(false); drawOverlay(); layoutCompare(); } }, 250));
 
-/* ============================================================ DEVELOP: compare */
+/* Develop: compare */
 $$('#cmp button').forEach(b => b.onclick = () => setCompare(b.dataset.c));
 function setCompare(c) {
   S.dev.cmp = c; $$('#cmp button').forEach(x => x.classList.toggle('on', x.dataset.c === c));
@@ -1108,7 +1108,7 @@ $('#split').onpointerdown = e => {
   addEventListener('pointermove', mv); addEventListener('pointerup', up);
 };
 
-/* ============================================================ DEVELOP: masks */
+/* Develop: masks */
 function renderMaskList() {
   const box = $('#mask-list'); box.innerHTML = '';
   for (const m of (P()?.masks || [])) {
@@ -1155,7 +1155,7 @@ async function showMaskOverlay(m) {
 }
 function hideMaskOverlay() { maskSeq++; $('#ly-mask').classList.add('hidden'); }
 
-/* ============================================================ DEVELOP: on-image overlay (handles) */
+/* Develop: mask overlay & handles */
 // drag helper: listeners live on window so the SVG can be redrawn mid-drag
 function dragWin(move, end) {
   const mv = ev => move(ev);
@@ -1226,7 +1226,7 @@ $('#stage').addEventListener('pointermove', e => {
   svg.append(sv('circle', { class: 'bc', cx: e.clientX - st.left, cy: e.clientY - st.top, r: BR.size * r.w, fill: 'none', stroke: BR.erase ? '#f66' : '#fff', 'stroke-width': 1.2 }));
 });
 
-/* ============================================================ DEVELOP: crop */
+/* Develop: crop */
 const ASPECTS = { original: null, '3:2': 1.5, '4:5': 0.8, '1:1': 1, '16:9': 16 / 9, '2:3': 2 / 3, free: 0 };
 let cropAspect = 'original';
 function imgAspect() { const i = $('#img-after'); return i.naturalWidth / i.naturalHeight; }
@@ -1295,7 +1295,7 @@ function toggleCrop(on = S.dev.tool !== 'crop') {
 }
 $('#btn-crop').onclick = () => toggleCrop();
 
-/* ============================================================ DEVELOP: AI auto edit */
+/* Develop: auto edit */
 const LOOK_SHORT = {
   auto: '✨ Auto', signature: 'Signature', natural: 'Natural', moody: 'Moody',
   golden: 'Golden', high_key: 'High Key', low_key: 'Low Key', cinematic: 'Cinematic', bw: 'B&W',
@@ -1411,7 +1411,7 @@ $('#btn-refine').onclick = async () => {
   b.disabled = false; b.textContent = '🔁 Refine with AI critique';
 };
 
-/* ============================================================ keyboard */
+/* Keyboard shortcuts */
 let beforeHeld = false;
 document.addEventListener('keydown', e => {
   if ($('#setup').open) return;
@@ -1438,7 +1438,7 @@ document.addEventListener('keydown', e => {
 });
 document.addEventListener('keyup', e => { if (e.key === '\\' && beforeHeld) { setCompare(beforeHeld === 'before' ? 'off' : beforeHeld); beforeHeld = false; } });
 
-/* ============================================================ boot */
+/* Boot */
 
 setInterval(() => { if (S.settings.onboarded && !$('#setup').open && $('#view-import').classList.contains('hidden') === false && !S.imp.root) loadSources(); }, 5000);
 

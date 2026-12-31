@@ -231,7 +231,7 @@ def analyze(path: str, animals=None, mode="animal", faces=None) -> dict:
         f = 2200 / max(crop.shape[:2])
         crop = cv2.resize(crop, None, fx=f, fy=f, interpolation=cv2.INTER_AREA)
     g = cv2.cvtColor(crop, cv2.COLOR_RGB2GRAY).astype(np.float32) / 255.0
-    # Slice subj mask to the exact crop bbox (FIXES alignment when pad touches image borders!)
+    # Slice subject mask to the crop bbox to stay aligned at image borders.
     sx0 = int(np.clip(round(bx0 / s), 0, sw - 1))
     sx1 = int(np.clip(round(bx1 / s), sx0 + 1, sw))
     sy0 = int(np.clip(round(by0 / s), 0, sh - 1))
@@ -462,7 +462,7 @@ def _technical(m: dict, rel: float, n: int, flags: list) -> float:
     elif m["focus_ratio"] < 1.15 and ac_score < 0.60 and not m["no_subject"] and not big:
         focus *= 0.82
 
-    # Shutter- & acutance-aware motion-blur detector (no longer bypassed on high-contrast blurry shots!)
+    # Shutter- and acutance-aware motion-blur check.
     coh = float(m.get("coherence", 0.0))
     risk = float(m.get("blur_risk", 0.0))
     motion_blur = (

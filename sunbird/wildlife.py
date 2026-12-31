@@ -41,7 +41,7 @@ _lock = threading.Lock()
 
 
 def normalize(data):
-    """Normalized xy coordinates throughout Kestrel. Discard invalid landmarks."""
+    """Normalized xy coordinates throughout Sunbird. Discard invalid landmarks."""
 
     def valid(v, n):
         return (

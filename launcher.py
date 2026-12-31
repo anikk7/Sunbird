@@ -1,4 +1,4 @@
-"""Kestrel desktop launcher. Standard library only, separate from the server environment."""
+"""Sunbird desktop launcher. Standard library only, separate from the server environment."""
 
 import hashlib
 import os
@@ -14,18 +14,18 @@ import urllib.request
 import webbrowser
 
 ROOT = Path(__file__).resolve().parent
-ENV = ROOT / ".kestrel-runtime"
+ENV = ROOT / ".sunbird-runtime"
 PY = ENV / "bin/python"
 REQ = ROOT / "requirements.txt"
 STAMP = ENV / "installed"
-LOG = Path.home() / ".kestrel" / "launcher.log"
-WATCH_CMD = Path.home() / ".kestrel" / "server-log.command"
+LOG = Path.home() / ".sunbird" / "launcher.log"
+WATCH_CMD = Path.home() / ".sunbird" / "server-log.command"
 PORT = int(os.environ.get("PORT", "8765"))
 URL = f"http://127.0.0.1:{PORT}"
 
 
 def open_terminal_log():
-    """Open a macOS Terminal window streaming ~/.kestrel/launcher.log live."""
+    """Open a macOS Terminal window tailing ~/.sunbird/launcher.log."""
     if sys.platform != "darwin":
         return
     LOG.parent.mkdir(exist_ok=True)
@@ -34,7 +34,7 @@ def open_terminal_log():
     WATCH_CMD.write_text(
         "#!/bin/zsh\n"
         "clear\n"
-        f"echo 'Kestrel FastAPI server log ({LOG})'\n"
+        f"echo 'Sunbird server log ({LOG})'\n"
         "echo '------------------------------------------------------------------'\n"
         f"tail -n +1 -F '{LOG}'\n"
     )
@@ -48,12 +48,12 @@ def prepare(models, status, isnet=True):
         found = f"{sys.version_info.major}.{sys.version_info.minor}"
         extra = " (onnxruntime has no 3.15 wheels yet)" if sys.version_info[:2] >= (3, 15) else ""
         raise RuntimeError(
-            f"Kestrel requires Python 3.12–3.14 (found {found}){extra}. "
+            f"Sunbird requires Python 3.12–3.14 (found {found}){extra}. "
             "Install Python 3.12–3.14 from python.org."
         )
     if sys.platform == "darwin" and platform.machine() != "arm64":
         raise RuntimeError(
-            f"Kestrel requires Apple silicon (arm64), but Python ran as {platform.machine()}. "
+            f"Sunbird requires Apple silicon (arm64), but Python ran as {platform.machine()}. "
             "Re-launch with: arch -arm64 python3.12 launcher.py"
         )
     LOG.parent.mkdir(exist_ok=True)
@@ -101,14 +101,14 @@ def start():
         except OSError as exc:
             raise RuntimeError(f"Port {PORT} is in use. Close the previous server first.") from exc
     with LOG.open("a") as log:
-        log.write(f"\n=== Starting Kestrel FastAPI server at {URL} ===\n")
+        log.write(f"\n=== Starting Sunbird server at {URL} ===\n")
         log.flush()
         proc = subprocess.Popen(
             [
                 str(PY),
                 "-m",
                 "uvicorn",
-                "kestrel.server:app",
+                "sunbird.server:app",
                 "--host",
                 "127.0.0.1",
                 "--port",
@@ -125,7 +125,7 @@ def start():
             raise RuntimeError("Server exited during startup.")
         try:
             with opener.open(URL, timeout=0.4) as response:
-                if b"<title>Kestrel" in response.read(2048):
+                if b"<title>Sunbird" in response.read(2048):
                     return proc
         except OSError:
             pass
@@ -139,11 +139,11 @@ def main():
     from tkinter import messagebox, ttk
 
     root = tk.Tk()
-    root.title("Kestrel")
+    root.title("Sunbird")
     root.resizable(False, False)
     panel = ttk.Frame(root, padding=26)
     panel.pack()
-    ttk.Label(panel, text="Kestrel", font=("Helvetica", 26, "bold")).pack(anchor="w")
+    ttk.Label(panel, text="Sunbird", font=("Helvetica", 26, "bold")).pack(anchor="w")
     ttk.Label(panel, text="Import  /  Select  /  Develop", font=("Helvetica", 13)).pack(
         anchor="w", pady=(2, 18)
     )
@@ -202,7 +202,7 @@ def main():
         button.configure(state="disabled")
         if show_log.get():
             LOG.parent.mkdir(exist_ok=True)
-            LOG.write_text("Preparing Kestrel…\n")
+            LOG.write_text("Preparing Sunbird…\n")
             open_terminal_log()
         threading.Thread(target=worker, args=(models.get(), isnet.get()), daemon=True).start()
 
@@ -212,12 +212,12 @@ def main():
             return
         if process and process.poll() is None:
             if not messagebox.askyesno(
-                "Stop Kestrel?", "Wait for any edits and exports to finish first. Stop the server now?"
+                "Stop Sunbird?", "Wait for any edits and exports to finish first. Stop the server now?"
             ):
                 return
             process.terminate()
             with LOG.open("a") as log:
-                log.write("\n=== Kestrel server stopped ===\n")
+                log.write("\n=== Sunbird server stopped ===\n")
             status.set("Stopping server…")
             button.configure(state="disabled")
         else:
@@ -243,7 +243,7 @@ def main():
         if process and process.poll() is not None:
             status.set("Server stopped." if process.returncode in (0, -15) else f"Server exited. See {LOG}")
             process = None
-            button.configure(state="normal", text="Start Kestrel")
+            button.configure(state="normal", text="Start Sunbird")
             option.configure(state="normal")
         subject.configure(state="disabled" if busy or process else "normal")
         log_chk.configure(state="disabled" if busy or process else "normal")
@@ -252,7 +252,7 @@ def main():
 
     close = ttk.Button(row, text="Quit", command=stop)
     close.pack(side="left")
-    button = ttk.Button(row, text="Start Kestrel", command=launch)
+    button = ttk.Button(row, text="Start Sunbird", command=launch)
     button.pack(side="right")
     root.protocol("WM_DELETE_WINDOW", stop)
     root.bind("<Return>", lambda event: button.invoke())

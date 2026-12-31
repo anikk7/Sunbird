@@ -6,10 +6,10 @@
 !/README.md
 !/THIRD_PARTY.md
 !/requirements.txt
-!/Kestrel.app.zip
-!/kestrel/
-/kestrel/*
-!/kestrel/*.py
+!/Sunbird.app.zip
+!/sunbird/
+/sunbird/*
+!/sunbird/*.py
 !/web/
 /web/*
 !/web/*.html
